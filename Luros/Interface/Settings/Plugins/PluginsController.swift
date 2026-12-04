@@ -18,14 +18,39 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
         case store
     }
 
-    private enum Row: Hashable {
+    private enum RowID: Hashable {
         case status
         case reloadAll
         case installedEmpty
         case installed(String)
         case storeLoading
+        case storeEmpty
+        case storeError
+        case storeEntry(String)
+    }
+
+    private enum Row: Equatable {
+        case status(PluginHostMode)
+        case reloadAll
+        case installedEmpty
+        case installed(PluginSummary)
+        case storeLoading
+        case storeEmpty
         case storeError(String)
-        case storeEntry(id: String, sourceURL: String)
+        case storeEntry(CatalogItem, installedVersion: String?, isInstalling: Bool)
+
+        var id: RowID {
+            switch self {
+            case .status: .status
+            case .reloadAll: .reloadAll
+            case .installedEmpty: .installedEmpty
+            case let .installed(summary): .installed(summary.manifest.id)
+            case .storeLoading: .storeLoading
+            case .storeEmpty: .storeEmpty
+            case .storeError: .storeError
+            case let .storeEntry(item, _, _): .storeEntry(item.entry.id)
+            }
+        }
     }
 
     private struct CatalogItem: Equatable {
@@ -39,6 +64,14 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     private var catalogLoading = false
     private var catalogError: String?
     private var installingIDs: Set<String> = []
+    private var hostLoader: Task<Void, Never>?
+
+    private lazy var dataSource = TableDataSource<Section, RowID, Row>(
+        tableView: tableView,
+        identifier: \.id,
+    ) { [weak self] table, _, row in
+        self?.cell(in: table, for: row)
+    }
 
     init() {
         super.init(style: .insetGrouped)
@@ -64,6 +97,22 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
         tableView.refreshControl = refresh
+        dataSource.headerTitle = { section in
+            switch section {
+            case .runtime: String(localized: "Plugin Host")
+            case .installed: String(localized: "Installed Plugins")
+            case .store: String(localized: "Plugin Store")
+            }
+        }
+        dataSource.footerTitle = { section in
+            switch section {
+            case .runtime:
+                String(localized: "Plugins run in an isolated mobile JavaScriptCore host with full tool, hook, UI panel, and desktop pet integration.")
+            case .installed: nil
+            case .store:
+                String(localized: "Community plugins are synced from your configured plugin catalog sources.")
+            }
+        }
 
         NotificationCenter.default.addObserver(
             self,
@@ -72,11 +121,12 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             object: nil
         )
 
-        reloadState(fetchStore: true)
+        refreshCatalog()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        dataSource.beginLoad()
         reloadState(fetchStore: false)
     }
 
@@ -123,31 +173,37 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
         reloadState(fetchStore: false)
     }
 
-    private func reloadState(fetchStore: Bool) {
-        Task { [weak self] in
-            guard let self else { return }
-            let mode = await PluginHostClient.shared.currentMode()
-            let list = await PluginHostClient.shared.listSummaries()
-            await MainActor.run {
-                self.hostMode = mode
-                self.summaries = list
-                self.tableView.reloadData()
-                if !fetchStore {
-                    self.tableView.refreshControl?.endRefreshing()
-                }
-            }
-            if fetchStore {
-                await self.fetchAllCatalogs()
+    @objc(luros_reloadPluginState:) private dynamic func reloadState(fetchStore: Bool) {
+        if fetchStore {
+            refreshCatalog()
+        }
+
+        hostLoader?.cancel()
+        hostLoader = Task { [weak self] in
+            let host = PluginHostClient.shared
+            let list = await host.listSummaries()
+            guard !Task.isCancelled else { return }
+            let mode = await host.currentMode()
+            guard let self, !Task.isCancelled else { return }
+            self.hostMode = mode
+            self.summaries = list
+            self.updateRows()
+            if !self.catalogLoading {
+                self.tableView.refreshControl?.endRefreshing()
             }
         }
     }
 
+    @objc(luros_refreshPluginCatalog) private dynamic func refreshCatalog() {
+        guard !catalogLoading else { return }
+        catalogLoading = true
+        catalogError = nil
+        // Fill the visible list even while the plugin host and catalogs are loading.
+        updateRows()
+        Task { [weak self] in await self?.fetchAllCatalogs() }
+    }
+
     private func fetchAllCatalogs() async {
-        await MainActor.run {
-            catalogLoading = true
-            catalogError = nil
-            tableView.reloadData()
-        }
         let sources = PluginStore.shared.readState().sources.items
         var loaded: [CatalogItem] = []
         var firstError: String?
@@ -167,13 +223,11 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             }
         }
 
-        await MainActor.run {
-            catalogLoading = false
-            catalogItems = loaded
-            catalogError = loaded.isEmpty ? firstError : nil
-            tableView.refreshControl?.endRefreshing()
-            tableView.reloadData()
-        }
+        catalogLoading = false
+        catalogItems = loaded
+        catalogError = loaded.isEmpty ? firstError : nil
+        tableView.refreshControl?.endRefreshing()
+        updateRows()
     }
 
     // MARK: - Actions
@@ -250,7 +304,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
     private func installCatalogItem(_ item: CatalogItem) {
         guard !installingIDs.contains(item.entry.id) else { return }
         installingIDs.insert(item.entry.id)
-        tableView.reloadData()
+        updateRows()
 
         Task { [weak self] in
             guard let self else { return }
@@ -259,13 +313,14 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 _ = try? await PluginHostClient.shared.reload(pluginID: manifest.id)
                 await MainActor.run {
                     self.installingIDs.remove(item.entry.id)
+                    self.updateRows()
                     NotificationCenter.default.post(name: .lurosPluginsDidChange, object: nil)
                     self.reloadState(fetchStore: false)
                 }
             } catch {
                 await MainActor.run {
                     self.installingIDs.remove(item.entry.id)
-                    self.tableView.reloadData()
+                    self.updateRows()
                     self.presentNotice(
                         title: "Installation Failed",
                         message: error.localizedDescription
@@ -275,83 +330,77 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
         }
     }
 
-    // MARK: - Table Data Source
+    // MARK: - Plugin List
 
-    private var sections: [Section] {
-        [.runtime, .installed, .store]
-    }
+    @objc(luros_updatePluginRows) private dynamic func updateRows() {
+        var seenIDs: Set<String> = []
+        let installed = summaries
+            .filter { seenIDs.insert($0.manifest.id).inserted }
+            .map(Row.installed)
 
-    override func numberOfSections(in _: UITableView) -> Int {
-        sections.count
-    }
-
-    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch sections[section] {
-        case .runtime: return 2
-        case .installed: return max(1, summaries.count)
-        case .store:
-            if catalogLoading && catalogItems.isEmpty { return 1 }
-            if catalogError != nil && catalogItems.isEmpty { return 1 }
-            return max(1, catalogItems.count)
+        let store: [Row]
+        if !catalogItems.isEmpty {
+            let installedVersions = Dictionary(
+                summaries.map { ($0.manifest.id, $0.manifest.version) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            store = catalogItems.map { item in
+                .storeEntry(
+                    item,
+                    installedVersion: installedVersions[item.entry.id],
+                    isInstalling: installingIDs.contains(item.entry.id)
+                )
+            }
+        } else if catalogLoading {
+            store = [.storeLoading]
+        } else if let catalogError {
+            store = [.storeError(catalogError)]
+        } else {
+            store = [.storeEmpty]
         }
+
+        dataSource.update([
+            (.runtime, [.status(hostMode), .reloadAll]),
+            (.installed, installed.isEmpty ? [.installedEmpty] : installed),
+            (.store, store),
+        ])
     }
 
-    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch sections[section] {
-        case .runtime: String(localized: "Plugin Host")
-        case .installed: String(localized: "Installed Plugins")
-        case .store: String(localized: "Plugin Store")
-        }
-    }
-
-    override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
-        switch sections[section] {
-        case .runtime:
-            String(localized: "Plugins run in an isolated mobile JavaScriptCore host with full tool, hook, UI panel, and desktop pet integration.")
-        case .installed: nil
-        case .store:
-            String(localized: "Community plugins are synced from your configured plugin catalog sources.")
-        }
-    }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch sections[indexPath.section] {
-        case .runtime:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "runtime")
-                ?? UITableViewCell(style: .value1, reuseIdentifier: "runtime")
+    private func cell(in tableView: UITableView, for row: Row) -> UITableViewCell {
+        switch row {
+        case let .status(mode):
+            let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
             var config = UIListContentConfiguration.valueCell()
-            if indexPath.row == 0 {
-                config.text = String(localized: "Host Status")
-                config.secondaryText = switch hostMode {
-                case .standaloneDaemon: String(localized: "Standalone Mobile Host")
-                case .inProcessFallback: String(localized: "In-App Fallback")
-                case .idle: String(localized: "Idle")
-                }
-                cell.accessoryType = .none
-                cell.selectionStyle = .none
-            } else {
-                config.text = String(localized: "Reload All Plugins")
-                config.image = UIImage(systemName: "arrow.clockwise")
-                config.textProperties.color = .tintColor
-                cell.accessoryType = .none
-                cell.selectionStyle = .default
+            config.text = String(localized: "Host Status")
+            config.secondaryText = switch mode {
+            case .standaloneDaemon: String(localized: "Standalone Mobile Host")
+            case .inProcessFallback: String(localized: "In-App Fallback")
+            case .idle: String(localized: "Idle")
             }
             cell.contentConfiguration = config
-            cell.accessoryView = nil
+            cell.selectionStyle = .none
             return cell
 
-        case .installed:
-            if summaries.isEmpty {
-                let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-                var config = UIListContentConfiguration.subtitleCell()
-                config.text = String(localized: "No Plugins Installed")
-                config.secondaryText = String(localized: "Install from the Plugin Store below, import a ZIP, or ask the Agent to build one.")
-                config.secondaryTextProperties.color = .secondaryLabel
-                cell.contentConfiguration = config
-                cell.selectionStyle = .none
-                return cell
-            }
-            let summary = summaries[indexPath.row]
+        case .reloadAll:
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var config = UIListContentConfiguration.cell()
+            config.text = String(localized: "Reload All Plugins")
+            config.image = UIImage(systemName: "arrow.clockwise")
+            config.textProperties.color = .tintColor
+            cell.contentConfiguration = config
+            return cell
+
+        case .installedEmpty:
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            var config = UIListContentConfiguration.subtitleCell()
+            config.text = String(localized: "No Plugins Installed")
+            config.secondaryText = String(localized: "Install from the Plugin Store below, import a ZIP, or ask the Agent to build one.")
+            config.secondaryTextProperties.color = .secondaryLabel
+            cell.contentConfiguration = config
+            cell.selectionStyle = .none
+            return cell
+
+        case let .installed(summary):
             let cell = tableView.dequeueReusableCell(withIdentifier: "installed")
                 ?? UITableViewCell(style: .subtitle, reuseIdentifier: "installed")
             var config = UIListContentConfiguration.subtitleCell()
@@ -382,39 +431,35 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             cell.selectionStyle = .default
             return cell
 
-        case .store:
-            if catalogLoading && catalogItems.isEmpty {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                var config = UIListContentConfiguration.cell()
-                config.text = String(localized: "Loading Plugin Store…")
-                config.textProperties.color = .secondaryLabel
-                cell.contentConfiguration = config
-                cell.selectionStyle = .none
-                return cell
-            }
-            if let error = catalogError, catalogItems.isEmpty {
-                let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-                var config = UIListContentConfiguration.subtitleCell()
-                config.text = String(localized: "Store Unavailable")
-                config.secondaryText = error
-                config.secondaryTextProperties.color = .secondaryLabel
-                cell.contentConfiguration = config
-                cell.selectionStyle = .default
-                return cell
-            }
-            if catalogItems.isEmpty {
-                let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-                var config = UIListContentConfiguration.cell()
-                config.text = String(localized: "No Store Plugins Found")
-                config.textProperties.color = .secondaryLabel
-                cell.contentConfiguration = config
-                cell.selectionStyle = .none
-                return cell
-            }
+        case .storeLoading:
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var config = UIListContentConfiguration.cell()
+            config.text = String(localized: "Loading Plugin Store…")
+            config.textProperties.color = .secondaryLabel
+            cell.contentConfiguration = config
+            cell.selectionStyle = .none
+            return cell
 
-            let item = catalogItems[indexPath.row]
-            let installed = summaries.first { $0.manifest.id == item.entry.id }
-            let isInstalling = installingIDs.contains(item.entry.id)
+        case .storeEmpty:
+            let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+            var config = UIListContentConfiguration.cell()
+            config.text = String(localized: "No Store Plugins Found")
+            config.textProperties.color = .secondaryLabel
+            cell.contentConfiguration = config
+            cell.selectionStyle = .none
+            return cell
+
+        case let .storeError(error):
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            var config = UIListContentConfiguration.subtitleCell()
+            config.text = String(localized: "Store Unavailable")
+            config.secondaryText = error
+            config.secondaryTextProperties.color = .secondaryLabel
+            cell.contentConfiguration = config
+            cell.selectionStyle = .default
+            return cell
+
+        case let .storeEntry(item, installedVersion, isInstalling):
             let cell = tableView.dequeueReusableCell(withIdentifier: "store")
                 ?? UITableViewCell(style: .subtitle, reuseIdentifier: "store")
             var config = UIListContentConfiguration.subtitleCell()
@@ -433,26 +478,20 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 let spinner = UIActivityIndicatorView(style: .medium)
                 spinner.startAnimating()
                 cell.accessoryView = spinner
-                cell.accessoryType = .none
             } else {
                 let badge = UILabel()
                 badge.font = .preferredFont(forTextStyle: .footnote)
-                if let installed {
-                    if installed.manifest.version == item.entry.version {
-                        badge.text = String(localized: "Installed")
-                        badge.textColor = .secondaryLabel
-                    } else {
-                        badge.text = String(localized: "Update")
-                        badge.textColor = .tintColor
-                    }
+                if installedVersion == item.entry.version {
+                    badge.text = String(localized: "Installed")
+                    badge.textColor = .secondaryLabel
                 } else {
-                    badge.text = String(localized: "Install")
+                    badge.text = installedVersion == nil ? String(localized: "Install") : String(localized: "Update")
                     badge.textColor = .tintColor
                 }
                 badge.sizeToFit()
                 cell.accessoryView = badge
-                cell.accessoryType = .none
             }
+            cell.accessoryType = .none
             cell.selectionStyle = .default
             return cell
         }
@@ -460,36 +499,28 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        switch sections[indexPath.section] {
-        case .runtime:
-            if indexPath.row == 1 {
-                Task { [weak self] in
-                    guard let self else { return }
-                    let updated = await PluginHostClient.shared.reloadAll()
-                    let mode = await PluginHostClient.shared.currentMode()
-                    await MainActor.run {
-                        self.hostMode = mode
-                        self.summaries = updated
-                        self.tableView.reloadData()
-                    }
-                }
+        guard let row = dataSource.value(at: indexPath) else { return }
+        switch row {
+        case .reloadAll:
+            Task { [weak self] in
+                _ = await PluginHostClient.shared.reloadAll()
+                self?.reloadState(fetchStore: false)
             }
 
-        case .installed:
-            guard indexPath.row < summaries.count else { return }
-            let summary = summaries[indexPath.row]
+        case let .installed(summary):
             let detail = PluginDetailController(summary: summary) { [weak self] in
                 self?.reloadState(fetchStore: false)
             }
             navigationController?.pushViewController(detail, animated: true)
 
-        case .store:
-            if catalogError != nil && catalogItems.isEmpty {
-                reloadState(fetchStore: true)
-                return
-            }
-            guard indexPath.row < catalogItems.count else { return }
-            installCatalogItem(catalogItems[indexPath.row])
+        case .storeError:
+            reloadState(fetchStore: true)
+
+        case let .storeEntry(item, _, _):
+            installCatalogItem(item)
+
+        default:
+            break
         }
     }
 }
