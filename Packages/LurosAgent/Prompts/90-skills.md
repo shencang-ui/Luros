@@ -1,3 +1,3 @@
 <!-- The head of the skills list, when there are skills; Swift adds the <available_skills> list after a blank line. -->
 # Skills
-Skills hold detailed instructions for particular tasks. When a task matches a skill's description, call luros_skill_read with its name before you start, and follow it.
+Skills hold detailed instructions for particular tasks. When a task matches a skill's description, call luros_skill_read with its name before you start, and follow it. A message that begins with `/<name>`, where the name is one of the skills below, is that skill being called: read it with luros_skill_read before you do anything else, and take what follows the name as its arguments — where the skill's body says `$ARGUMENTS`, that is what belongs there. A slash that names no skill is ordinary text.

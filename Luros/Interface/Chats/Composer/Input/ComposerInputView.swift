@@ -21,6 +21,10 @@ class ComposerInputView: ComposerSectionView {
     /// The width the text's height was last measured with: a layout pass whose
     /// column is a different one measures again.
     var textMeasuredWidth: CGFloat?
+    /// How many of the draft's characters the command colour covers now: the
+    /// `/name` a draft begins with, or none. Kept so a rewrite of the
+    /// attributes happens only when that run changes.
+    var appliedCommandLength = 0
     /// A height is waiting for the next turn of the run loop to be measured.
     var isTextHeightUpdateScheduled = false
     /// The tips the empty box shows in place of a placeholder, rolled under
@@ -257,6 +261,10 @@ class ComposerInputView: ComposerSectionView {
 
     func set(text: String) {
         textView.text = text
+        // The text came from somewhere else and carries no attributes of its
+        // own: whatever the box draws now is the command it begins with.
+        appliedCommandLength = 0
+        syncCommandStyle()
         updatePlaceholderAlpha()
         switchToRequiredStatus()
         updateTextHeight()

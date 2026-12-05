@@ -250,21 +250,6 @@ final class PluginUISlotManager {
         }
     }
 
-    /// Checks whether a user draft matches a plugin-registered global slash command (`/name args`).
-    func matchingSlashCommand(for draftText: String) -> (item: PluginSlashCommandItem, arguments: String)? {
-        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.hasPrefix("/") else { return nil }
-        let body = trimmed.dropFirst()
-        let parts = body.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
-        guard let rawName = parts.first else { return nil }
-        let name = rawName.lowercased()
-        guard let matched = snapshot.commands.first(where: { $0.name.lowercased() == name }) else {
-            return nil
-        }
-        let args = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        return (matched, args)
-    }
-
     func performSlotAction(
         pluginID: String,
         surface: String,

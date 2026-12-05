@@ -372,13 +372,6 @@ final class ChatController: UIViewController {
             guard let self else { return }
             command.run(arguments: arguments, in: self)
         }
-        composer.onRunSkill = { [weak self] skill, arguments in
-            guard let self else { return }
-            // A skill is the turn's instructions: its body is the prompt, with
-            // what was typed after the name where the body asks for it.
-            let prompt = substituteArguments(skill.body, with: arguments)
-            self.sendPrompt(prompt)
-        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(updateModelSelection),
@@ -1931,28 +1924,44 @@ extension ChatController: ComposerCommandContext {
 
 extension ChatController: ComposerView.Delegate {
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
-        if let matched = PluginUISlotManager.shared.matchingSlashCommand(for: draft.text) {
-            var payload: [String: JSONValue] = [
-                "command": .string(matched.item.name),
-                "args": .string(matched.arguments),
-            ]
-            if let chat {
-                payload["chatID"] = .string(chat.id.uuidString)
-                if let project = chat.projectName {
-                    payload["project"] = .string(project)
-                }
-            }
-            Task { @MainActor [weak self] in
-                await PluginUISlotManager.shared.performSlotAction(
-                    pluginID: matched.item.pluginID,
-                    surface: "command",
-                    targetID: matched.item.name,
-                    payload: .object(payload),
-                    from: self
-                )
+        // A leading `/name` is a command wherever it was typed, not only where
+        // the menu offered it: the app's own run here too, so a `/compact`
+        // typed out does what its row does.
+        if let command = ComposerCommandTable.shared.leading(in: draft.text) {
+            switch command.kind {
+            case .action:
+                guard let action = ComposerCommandTable.shared.action(named: command.name) else { break }
+                action.run(arguments: command.arguments, in: self)
                 completion()
+                return
+            case .skill:
+                // The message itself: it goes out as written, and the agent
+                // reads the skill by the name it was given.
+                break
+            case .plugin:
+                guard let item = command.plugin else { break }
+                var payload: [String: JSONValue] = [
+                    "command": .string(item.name),
+                    "args": .string(command.arguments),
+                ]
+                if let chat {
+                    payload["chatID"] = .string(chat.id.uuidString)
+                    if let project = chat.projectName {
+                        payload["project"] = .string(project)
+                    }
+                }
+                Task { @MainActor [weak self] in
+                    await PluginUISlotManager.shared.performSlotAction(
+                        pluginID: item.pluginID,
+                        surface: "command",
+                        targetID: item.name,
+                        payload: .object(payload),
+                        from: self
+                    )
+                    completion()
+                }
+                return
             }
-            return
         }
         guard let chat else {
             completion()

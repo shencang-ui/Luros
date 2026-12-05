@@ -90,6 +90,7 @@ extension ComposerInputView: UITextViewDelegate {
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
         updatePlaceholderAlpha()
+        syncCommandStyle()
         scheduleTextHeightUpdate()
         updateOverflowState()
         delegate?.onComposerInputTextChanged(text: textView.text)
@@ -181,13 +182,50 @@ extension ComposerInputView: UITextViewDelegate {
     }
 
     @objc dynamic func clearAttributedText() {
+        appliedCommandLength = 0
         let currentText = textView.text
         textView.attributedText = NSAttributedString(
             string: currentText ?? "",
             attributes: [
-                .font: UIFont.preferredFont(forTextStyle: .body),
+                .font: font,
                 .foregroundColor: UIColor.label,
             ],
         )
+        // The box is at rest, not empty: a draft that names a command keeps
+        // saying so after the keyboard goes.
+        syncCommandStyle()
+    }
+
+    /// A draft that names a command says so: its leading `/name` draws in the
+    /// accent colour, and what the message is about under it in the reading
+    /// colour — the same way the transcript draws the message once it is out.
+    ///
+    /// Only the run the colour covers is tracked, and the attributes are
+    /// written only when that run changes — never while the input method is
+    /// composing (`markedTextRange`), whose marked text a rewrite underneath it
+    /// would break.
+    @objc dynamic func syncCommandStyle() {
+        let length = ComposerCommandTable.shared.leading(in: textView.text ?? "")?.nameRange.length ?? 0
+        guard length != appliedCommandLength, textView.markedTextRange == nil else { return }
+        appliedCommandLength = length
+        let readingAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: UIColor.label,
+        ]
+        let storage = textView.textStorage
+        let full = NSRange(location: 0, length: storage.length)
+        if full.length > 0 {
+            storage.beginEditing()
+            storage.addAttributes(readingAttributes, range: full)
+            if length > 0, length <= full.length {
+                storage.addAttributes(
+                    ComposerCommandStyle.attributes(font: font),
+                    range: NSRange(location: 0, length: length),
+                )
+            }
+            storage.endEditing()
+        }
+        // What the reader types next is the message, not the command.
+        textView.typingAttributes = readingAttributes
     }
 }

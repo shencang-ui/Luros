@@ -489,7 +489,16 @@ final class ChatMessageRow: ListRowView {
     }
 
     private static func attributedText(_ text: String) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
+        let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
+        // A message that names a command says so, in the colour the box it was
+        // written in used: the `/name` only, and only when the name is one the
+        // app knows — a message about `/private/var` is an ordinary message.
+        guard let command = ComposerCommandTable.shared.leading(in: text),
+              command.nameRange.location + command.nameRange.length <= string.length
+        else { return string }
+        let styled = NSMutableAttributedString(attributedString: string)
+        styled.addAttributes(ComposerCommandStyle.attributes(font: font), range: command.nameRange)
+        return styled
     }
 
     private static var font: UIFont {

@@ -32,11 +32,10 @@ class ComposerView: ComposerSectionView {
     /// names a file. Both sit above the card and never at once.
     let commandMenu = ComposerCommandMenu()
     let mentionMenu = ComposerMentionMenu()
-    /// What the menus list, filled by the conversation once it knows which
-    /// project it is in.
-    let commands = ComposerCommandCatalog(
-        actions: [CompactCommand(), UsageCommand(), InitProjectCommand()],
-    )
+    /// Every name a draft's leading slash can mean: the app's own commands,
+    /// the agent's skills and the plugins'. One table for the whole app, so
+    /// the menu, the send path and the transcript never disagree.
+    let commands = ComposerCommandTable.shared
     /// The project's file paths, relative to its root; nil until read.
     private var projectFiles: [String]?
     /// The project's folder, when this conversation has one.
@@ -75,8 +74,6 @@ class ComposerView: ComposerSectionView {
     var onModeChanged: ((ComposerMode) -> Void)?
     /// A command that the app runs itself was chosen.
     var onRunCommand: ((ComposerActionCommand, String) -> Void)?
-    /// A skill was chosen: its name, and the arguments typed after the slash.
-    var onRunSkill: ((AgentSkill, String) -> Void)?
 
     let spacing: CGFloat = 10
 
@@ -99,6 +96,9 @@ class ComposerView: ComposerSectionView {
     override func initializeViews() {
         super.initializeViews()
 
+        // The app's own commands; the agent's skills arrive with the listing,
+        // and a plugin's commands are read where they live.
+        commands.register(actions: [CompactCommand(), UsageCommand(), InitProjectCommand()])
         shadowContainer.layer.cornerRadius = 16
         shadowContainer.layer.cornerCurve = .continuous
         shadowContainer.clipsToBounds = false
@@ -204,6 +204,14 @@ class ComposerView: ComposerSectionView {
             .sink { [weak self] output in
                 self?.updateHeightConstraint(output)
             }
+            .store(in: &cancellables)
+
+        // A plugin loaded or unloaded while the box is open changes what the
+        // slash offers. The names are read live; only the open menu has to be
+        // drawn again.
+        NotificationCenter.default.publisher(for: .lurosPluginUISlotsDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshMenus() }
             .store(in: &cancellables)
     }
 
@@ -471,20 +479,37 @@ class ComposerView: ComposerSectionView {
         return .ready(files: composerMatchingFiles(files, query: query))
     }
 
-    /// A row was chosen: a command runs, a file closes the mention.
+    /// A row was chosen: an action runs at once, a skill or a plugin command
+    /// is the message the reader is writing, and a file closes the mention.
     private func pick(_ command: ComposerCommand) {
         switch command.kind {
         case .action:
             guard let action = commands.action(named: command.name) else { return }
             onRunCommand?(action, commandArguments(for: command))
-        case .skill:
-            guard let skill = commands.skill(named: command.name) else { return }
-            onRunSkill?(skill, commandArguments(for: command))
+            // The draft was the command being named, and what is left of it is
+            // not a message.
+            resetValues()
+        case .skill, .plugin:
+            // Nothing is sent and nothing is expanded: the name goes where the
+            // slash was typed, and what the message is about is written under
+            // it. The agent reads a skill by the name it is given.
+            write(command)
         }
-        // Choosing a command takes the draft: it was the command being named,
-        // and what is left of it is not a message.
-        resetValues()
         refreshMenus()
+    }
+
+    /// `command` as the draft's own text — `/name `, the caret past the space,
+    /// the name drawn as a command — with the keyboard left up, since the next
+    /// thing typed is the message it belongs to.
+    private func write(_ command: ComposerCommand) {
+        let text = command.display + " "
+        currentDraft.text = text
+        inputEditor.set(text: text)
+        beginEditing()
+        inputEditor.textView.selectedRange = NSRange(location: text.utf16.count, length: 0)
+        publishNewEditorStatus()
+        setNeedsLayout()
+        layoutIfNeeded()
     }
 
     private func pick(_ path: String) {

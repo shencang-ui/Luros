@@ -126,10 +126,21 @@ private final class CommandCell: UITableViewCell {
     func show(_ command: ComposerCommand) {
         nameLabel.text = command.display
         summaryLabel.text = command.summary
-        kindLabel.text = command.kind == .skill ? String(localized: "Skill") : nil
-        kindLabel.isHidden = command.kind != .skill
-        let kind = command.kind == .skill ? String(localized: "Skill") : String(localized: "Command")
-        accessibilityLabel = [command.display, command.summary, kind].joined(separator: ", ")
+        // A skill and a plugin command both stay in the box until the reader
+        // sends them; an action runs the moment its row is tapped. The label
+        // is where the reader sees which is which.
+        let kind: String? = switch command.kind {
+        case .skill: String(localized: "Skill")
+        case .plugin: String(localized: "Plugin")
+        case .action: nil
+        }
+        kindLabel.text = kind
+        kindLabel.isHidden = kind == nil
+        accessibilityLabel = [
+            command.display,
+            command.summary,
+            kind ?? String(localized: "Command"),
+        ].joined(separator: ", ")
         setNeedsLayout()
     }
 
