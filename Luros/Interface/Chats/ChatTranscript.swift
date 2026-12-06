@@ -338,6 +338,12 @@ struct ChatTranscript {
                 if let approvalID = payload?["approvalID"]?.stringValue {
                     let rowID = Self.rowID(approvalID)
                     approvalIDs[rowID] = approvalID
+                    // A read that overlapped one already taken asks the same
+                    // request again. Its row is here, and a second one would
+                    // outlive the resolved event that ended the first: it
+                    // would wait for ever, and the composer would offer it
+                    // again on every message, for a decision nothing takes.
+                    guard firstRows[rowID] == nil else { break }
                     let title = ApprovalCardText.title(payload) ?? Self.toolTitle(
                         payload?["tool"]?.stringValue ?? "",
                         arguments: payload?["arguments"]?.stringValue,
@@ -370,10 +376,16 @@ struct ChatTranscript {
                     add(request)
                 }
             case "approvalResolved":
-                if let approvalID = payload?["approvalID"]?.stringValue,
-                   let index = firstRows[Self.rowID(approvalID)]
-                {
-                    rows[index].role = .approval(payload?["decision"]?.stringValue == "approve" ? .approve : .deny)
+                if let approvalID = payload?["approvalID"]?.stringValue {
+                    let rowID = Self.rowID(approvalID)
+                    let role = ChatMessage.Role.approval(payload?["decision"]?.stringValue == "approve" ? .approve : .deny)
+                    // Every row of this request, not the first alone: a
+                    // transcript read before the duplicate above was refused
+                    // may already carry more than one, and each is the same
+                    // request.
+                    for index in rows.indices where rows[index].id == rowID {
+                        rows[index].role = role
+                    }
                 }
             case "error":
                 // Also the sessions that recorded a whole NSError before the agent cut it.

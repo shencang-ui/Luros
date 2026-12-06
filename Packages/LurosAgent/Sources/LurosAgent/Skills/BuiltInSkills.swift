@@ -28,13 +28,16 @@ enum BuiltInSkills {
         packageRepository,
         packageDepiction,
         createPlugin,
+        grillMe,
     ]
 
     /// Every built-in's name begins `luros-` (owner, 2026-10-25), so none
-    /// is taken for a user's skill of the same subject. Transcripts,
-    /// memories and project instructions from before name them without it;
-    /// `luros_skill_read` still finds them by the old name when no skill
-    /// has it now.
+    /// is taken for a user's skill of the same subject — except `grill-me`
+    /// (owner, 2026-12-06), which keeps the name it is typed by, and takes
+    /// it from a user skill of that name: `SkillCatalog` reports one.
+    /// Transcripts, memories and project instructions from before name them
+    /// without the prefix; `luros_skill_read` still finds them by the old
+    /// name when no skill has it now.
     static let legacyNames: [String: String] = [
         "tweak-development": "luros-tweak-development",
         "bootstrap-paths": "luros-bootstrap-paths",

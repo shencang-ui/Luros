@@ -1276,6 +1276,7 @@ checkForcePushCard()
 checkSquashCard()
 
 checkQuestionCard()
+checkDuplicateApproval()
 checkSignInElsewhere()
 checkModelSwitchFit()
 

@@ -89,6 +89,7 @@ sources=(
     "$root/Tests/ChatTranscript/ForcePushCardCheck.swift"
     "$root/Tests/ChatTranscript/SquashCardCheck.swift"
     "$root/Tests/ChatTranscript/QuestionCardCheck.swift"
+    "$root/Tests/ChatTranscript/DuplicateApprovalCheck.swift"
     "$root/Tests/ChatTranscript/SignInElsewhereCheck.swift"
     "$root/Tests/ChatTranscript/ModelSwitchFitCheck.swift"
     "$root/Tests/ChatTranscript/WebAddressCheck.swift"
