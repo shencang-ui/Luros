@@ -57,8 +57,15 @@ final class PluginNativeExecutor {
     }
 
     private init() {
-        PluginNativeSwizzle.shared.onFire = { [weak self] pluginID, hookID, args in
-            self?.onEvent?(pluginID, hookID, .object(["args": .array(args)]))
+        PluginNativeSwizzle.shared.onFire = { [weak self] pluginID, hookID, target, args in
+            guard let self else { return }
+            var payload: [String: JSONValue] = ["args": .array(args)]
+            if let target {
+                let handle = self.register(target, pluginID: pluginID, weak: true)
+                if handle >= 0 { payload["self"] = .number(Double(handle)) }
+                payload["class"] = .string(NSStringFromClass(type(of: target)))
+            }
+            self.onEvent?(pluginID, hookID, .object(payload))
         }
     }
 
@@ -79,6 +86,8 @@ final class PluginNativeExecutor {
         case PluginNativeOp.query: return try query(pluginID: pluginID, obj)
         case PluginNativeOp.tree: return try tree(pluginID: pluginID, obj)
         case PluginNativeOp.layerTree: return try layerTree(pluginID: pluginID, obj)
+        case PluginNativeOp.controllers: return controllers(pluginID: pluginID, obj)
+        case PluginNativeOp.menuItems: return try await menuItems(pluginID: pluginID, obj)
         case PluginNativeOp.create: return try create(pluginID: pluginID, obj)
         case PluginNativeOp.set: return try set(pluginID: pluginID, obj)
         case PluginNativeOp.add: return try add(pluginID: pluginID, obj)
@@ -370,7 +379,9 @@ final class PluginNativeExecutor {
     // MARK: Define
 
     private func create(pluginID: String, _ obj: [String: JSONValue]) throws -> JSONValue {
-        guard let className = obj["class"]?.stringValue, let cls = NSClassFromString(className) as? NSObject.Type else {
+        guard let className = obj["class"]?.stringValue,
+              let cls = Self.resolveClass(className) as? NSObject.Type
+        else {
             throw LurosError(.badRequest, "Unknown class")
         }
         var error: NSString?
@@ -813,45 +824,191 @@ final class PluginNativeExecutor {
 
     // MARK: Reflection & hooks
 
+    private static func resolveClass(_ name: String) -> AnyClass? {
+        if let direct = NSClassFromString(name) { return direct }
+        if !name.contains("."), let moduleName = Bundle.main.object(forInfoDictionaryKey: "CFBundleExecutable") as? String {
+            let sanitized = moduleName.replacingOccurrences(of: " ", with: "_")
+            if let prefixed = NSClassFromString("\(sanitized).\(name)") { return prefixed }
+        }
+        if !name.contains("."), let luros = NSClassFromString("Luros.\(name)") {
+            return luros
+        }
+        return nil
+    }
+
+    /// Recursively resolves `{ "$handle": <id> }` placeholders inside invoke
+    /// arguments (including inside arrays such as `setRightBarButtonItems:`).
+    private func resolveInvokeValue(_ json: JSONValue, hint: String?, pluginID: String) throws -> Any {
+        if let dict = json.objectValue, let handleValue = dict["$handle"], let handle = numberHandle(handleValue) {
+            guard let object = resolve(handle, pluginID: pluginID) else {
+                throw unavailableHandle(handle)
+            }
+            return object
+        }
+        if hint == nil, let items = json.arrayValue {
+            var resolved: [Any] = []
+            resolved.reserveCapacity(items.count)
+            for item in items {
+                resolved.append(try resolveInvokeValue(item, hint: nil, pluginID: pluginID))
+            }
+            return resolved as NSArray
+        }
+        return PluginNativeValues.decode(json, as: hint) ?? NSNull()
+    }
+
+    private func controllers(pluginID: String, _ obj: [String: JSONValue]) -> JSONValue {
+        let maxDepth = min(max(Int(obj["depth"]?.doubleValue ?? 12), 1), 32)
+        func walk(_ vc: UIViewController, _ depth: Int) -> JSONValue {
+            var fields: [String: JSONValue] = [
+                "handle": .number(Double(register(vc, pluginID: pluginID, weak: true))),
+                "class": .string(NSStringFromClass(type(of: vc))),
+                "isViewLoaded": .bool(vc.isViewLoaded),
+            ]
+            if let title = vc.title ?? vc.navigationItem.title, !title.isEmpty {
+                fields["title"] = .string(title)
+            }
+            if vc.isViewLoaded, let v = vc.view {
+                fields["viewHandle"] = .number(Double(register(v, pluginID: pluginID, weak: true)))
+            }
+            fields["navigationItemHandle"] = .number(Double(register(vc.navigationItem, pluginID: pluginID, weak: true)))
+            if let nav = vc.navigationController {
+                fields["navigationControllerHandle"] = .number(Double(register(nav, pluginID: pluginID, weak: true)))
+            }
+            if depth < maxDepth {
+                let kids = vc.children.map { walk($0, depth + 1) }
+                if !kids.isEmpty { fields["children"] = .array(kids) }
+                if let presented = vc.presentedViewController {
+                    fields["presented"] = walk(presented, depth + 1)
+                }
+            }
+            return .object(fields)
+        }
+        let roots = windows().compactMap(\.rootViewController).map { walk($0, 0) }
+        return .object(["controllers": .array(roots)])
+    }
+
+    private func menuItems(pluginID: String, _ obj: [String: JSONValue]) async throws -> JSONValue {
+        guard let handle = handleJSON(obj), let object = resolve(handle, pluginID: pluginID) else {
+            throw unavailableHandle(handleJSON(obj))
+        }
+        let rootMenu: UIMenu?
+        if let menu = object as? UIMenu {
+            rootMenu = menu
+        } else if let item = object as? UIBarButtonItem {
+            rootMenu = item.menu
+        } else if let button = object as? UIButton {
+            rootMenu = button.menu
+        } else {
+            throw LurosError(.badRequest, "Expected UIMenu, UIBarButtonItem or UIButton handle")
+        }
+        guard let rootMenu else {
+            return .object(["items": .array([])])
+        }
+        var flattened: [JSONValue] = []
+        await collectMenuElements(rootMenu.children, pluginID: pluginID, into: &flattened, depth: 0)
+        return .object(["items": .array(flattened)])
+    }
+
+    private func collectMenuElements(
+        _ elements: [UIMenuElement],
+        pluginID: String,
+        into out: inout [JSONValue],
+        depth: Int
+    ) async {
+        guard depth < 8 else { return }
+        for element in elements {
+            if let action = element as? UIKit.UIAction {
+                var item: [String: JSONValue] = [
+                    "title": .string(action.title),
+                    "identifier": .string(action.identifier.rawValue),
+                    "destructive": .bool(action.attributes.contains(.destructive)),
+                    "disabled": .bool(action.attributes.contains(.disabled)),
+                    "hidden": .bool(action.attributes.contains(.hidden)),
+                    "handle": .number(Double(register(action, pluginID: pluginID, weak: true))),
+                ]
+                if let subtitle = action.discoverabilityTitle, !subtitle.isEmpty {
+                    item["subtitle"] = .string(subtitle)
+                }
+                out.append(.object(item))
+            } else if let submenu = element as? UIMenu {
+                await collectMenuElements(submenu.children, pluginID: pluginID, into: &out, depth: depth + 1)
+            } else if let deferred = element as? UIDeferredMenuElement {
+                let resolved = await fulfillDeferred(deferred)
+                await collectMenuElements(resolved, pluginID: pluginID, into: &out, depth: depth + 1)
+            }
+        }
+    }
+
+    private func fulfillDeferred(_ element: UIDeferredMenuElement) async -> [UIMenuElement] {
+        await withCheckedContinuation { continuation in
+            var resumed = false
+            let finish: ([UIMenuElement]) -> Void = { items in
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: items)
+            }
+            let started = PluginNativeExceptionGuard.fulfillDeferredMenuElement(element) { items in
+                DispatchQueue.main.async { finish(items ?? []) }
+            }
+            if !started {
+                finish([])
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                finish([])
+            }
+        }
+    }
+
     private func invoke(pluginID: String, _ obj: [String: JSONValue]) throws -> JSONValue {
-        let target: NSObject
+        let target: AnyObject
         if let handle = handleJSON(obj), let object = resolve(handle, pluginID: pluginID) {
             target = object
-        } else if let className = obj["class"]?.stringValue, let cls = NSClassFromString(className) {
-            target = unsafeBitCast(cls, to: NSObject.self)
+        } else if let className = obj["class"]?.stringValue, let cls = Self.resolveClass(className) {
+            target = cls
         } else {
             throw LurosError(.badRequest, "Missing handle or class")
         }
         guard let selectorName = obj["selector"]?.stringValue else { throw LurosError(.badRequest, "Missing selector") }
         let selector = NSSelectorFromString(selectorName)
-        guard target.responds(to: selector) else { throw LurosError(.badRequest, "Does not respond to \(selectorName)") }
-        let signature = obj["signature"]?.stringValue ?? "v"
         let args = obj["args"]?.arrayValue ?? []
-        let imp = target.method(for: selector)
+        let argHints = obj["argHints"]?.arrayValue
+        let defaultHint = obj["hint"]?.stringValue
+        var resolvedArgs: [Any] = []
+        resolvedArgs.reserveCapacity(args.count)
+        for (index, arg) in args.enumerated() {
+            let argHint = argHints.flatMap { index < $0.count ? $0[index].stringValue : nil } ?? defaultHint
+            resolvedArgs.append(try resolveInvokeValue(arg, hint: argHint, pluginID: pluginID))
+        }
+        var hasReturn: ObjCBool = false
         var error: NSString?
-        var result: Any?
-        PluginNativeExceptionGuard.catching({
-            switch signature {
-            case "v":
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(target, selector)
-            case "o":
-                result = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> AnyObject?).self)(target, selector)
-            case "vo":
-                let arg = PluginNativeValues.decode(args.first ?? .null, as: obj["hint"]?.stringValue) as AnyObject?
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject?) -> Void).self)(target, selector, arg)
-            case "vd":
-                let arg = args.first?.doubleValue ?? 0
-                unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, Double) -> Void).self)(target, selector, arg)
-            default:
-                error = NSString(string: "Unsupported signature \(signature)")
+        let result = PluginNativeExceptionGuard.invokeTarget(
+            target,
+            selector: selector,
+            arguments: resolvedArgs,
+            hasReturnValue: &hasReturn,
+            error: &error
+        )
+        if let error {
+            let msg = String(error)
+            if msg.hasPrefix("Does not respond to ") {
+                throw LurosError(.badRequest, msg)
             }
-            return NSObject()
-        }, error: &error)
-        if let error { throw LurosError(.internal, String(error)) }
-        var response: [String: JSONValue] = ["result": PluginNativeValues.encode(result)]
-        if let object = result as? NSObject {
+            throw LurosError(.internal, msg)
+        }
+        var response: [String: JSONValue] = [
+            "result": hasReturn.boolValue ? PluginNativeValues.encode(result) : .null,
+        ]
+        if hasReturn.boolValue, let object = result as? NSObject {
             let handle = register(object, pluginID: pluginID, weak: true)
             if handle >= 0 { response["handle"] = .number(Double(handle)) }
+            if let array = object as? [NSObject] {
+                let handles = array.compactMap { item -> JSONValue? in
+                    let h = register(item, pluginID: pluginID, weak: true)
+                    return h >= 0 ? .number(Double(h)) : nil
+                }
+                if !handles.isEmpty { response["handles"] = .array(handles) }
+            }
         }
         return .object(response)
     }
@@ -864,7 +1021,8 @@ final class PluginNativeExecutor {
             className: obj["class"]?.stringValue ?? "",
             selectorName: obj["selector"]?.stringValue ?? "",
             mode: obj["mode"]?.stringValue ?? "after",
-            signature: obj["signature"]?.stringValue ?? "v"
+            signature: obj["signature"]?.stringValue ?? "",
+            isClassMethod: obj["classMethod"]?.boolValue ?? false
         )
         if let message { return .object(["error": .string(message)]) }
         return .object(["id": .string(hookID)])

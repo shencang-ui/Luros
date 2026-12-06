@@ -6,6 +6,7 @@ import UIKit
 final class DesktopPetController: TableController {
     private enum Section: Hashable, CaseIterable {
         case control
+        case behavior
         case appearance
         case installedPets
         case remoteCatalog
@@ -13,12 +14,17 @@ final class DesktopPetController: TableController {
 
     private enum RowID: Hashable {
         case enabled
+        case showInApp
         case interactionMode
         case lifecycleMode
+        case tapAction
+        case edgeDocking
+        case lockPosition
+        case resetPosition
         case bubbleMode
         case sizeSlider
         case fpsSlider
-        case resetPosition
+        case idleOpacitySlider
         case installedAvatar(String)
         case refreshCatalog
         case remoteAvatar(String)
@@ -121,44 +127,42 @@ final class DesktopPetController: TableController {
             Row(
                 id: .enabled,
                 title: String(localized: "Show Desktop Pet"),
-                subtitle: ctrl.statusText,
                 switchOn: ctrl.isEnabled,
             ),
             Row(
+                id: .showInApp,
+                title: String(localized: "Show in Luros"),
+                switchOn: ctrl.showInApp,
+            ),
+            Row(
                 id: .interactionMode,
-                title: String(localized: "Interaction Mode"),
+                title: String(localized: "Interaction"),
                 subtitle: ctrl.interactive
-                    ? String(localized: "Interactive (tap, drag & long-press menu)")
-                    : String(localized: "Pass-Through (touches go to app below)"),
+                    ? String(localized: "Interactive")
+                    : String(localized: "Pass-Through"),
             ),
             Row(
                 id: .lifecycleMode,
-                title: String(localized: "Background Lifecycle"),
+                title: String(localized: "Lifecycle"),
                 subtitle: ctrl.lifecycleMode.title,
             ),
         ]))
 
-        sections.append((.appearance, [
+        sections.append((.behavior, [
             Row(
-                id: .bubbleMode,
-                title: String(localized: "Mini Bubble Timing"),
-                subtitle: ctrl.bubbleMode.title,
+                id: .tapAction,
+                title: String(localized: "Tap Action"),
+                subtitle: ctrl.tapAction.title,
             ),
             Row(
-                id: .sizeSlider,
-                title: String(localized: "Pet Size"),
-                subtitle: "\(Int(ctrl.settings.size)) pt",
-                sliderValue: Float(ctrl.settings.size),
-                sliderMin: 32,
-                sliderMax: 144,
+                id: .edgeDocking,
+                title: String(localized: "Edge Docking"),
+                switchOn: ctrl.edgeDocking,
             ),
             Row(
-                id: .fpsSlider,
-                title: String(localized: "Animation Frame Rate"),
-                subtitle: "\(Int(ctrl.settings.fps)) fps",
-                sliderValue: Float(ctrl.settings.fps),
-                sliderMin: 4,
-                sliderMax: 16,
+                id: .lockPosition,
+                title: String(localized: "Lock Position"),
+                switchOn: ctrl.lockPosition,
             ),
             Row(
                 id: .resetPosition,
@@ -166,13 +170,42 @@ final class DesktopPetController: TableController {
             ),
         ]))
 
+        let idlePercent = Int(round(ctrl.idleOpacity * 100))
+        sections.append((.appearance, [
+            Row(
+                id: .bubbleMode,
+                title: String(localized: "Bubble"),
+                subtitle: ctrl.bubbleMode.title,
+            ),
+            Row(
+                id: .sizeSlider,
+                title: String(localized: "Size"),
+                subtitle: "\(Int(ctrl.settings.size)) pt",
+                sliderValue: Float(ctrl.settings.size),
+                sliderMin: 32,
+                sliderMax: 144,
+            ),
+            Row(
+                id: .fpsSlider,
+                title: String(localized: "Frame Rate"),
+                subtitle: "\(Int(ctrl.settings.fps)) fps",
+                sliderValue: Float(ctrl.settings.fps),
+                sliderMin: 4,
+                sliderMax: 16,
+            ),
+            Row(
+                id: .idleOpacitySlider,
+                title: String(localized: "Idle Opacity"),
+                subtitle: "\(idlePercent)%",
+                sliderValue: Float(idlePercent),
+                sliderMin: 30,
+                sliderMax: 100,
+            ),
+        ]))
+
         sections.append((.installedPets, installed.map { choice in
             let subtitle: String = if choice.isBuiltin && choice.hasLocalOverride {
-                if let version = choice.version {
-                    String(localized: "Built-in · v\(version)")
-                } else {
-                    String(localized: "Built-in")
-                }
+                choice.version.map { "v\($0)" } ?? String(localized: "Built-in")
             } else if choice.isBuiltin {
                 String(localized: "Built-in")
             } else {
@@ -190,8 +223,8 @@ final class DesktopPetController: TableController {
             Row(
                 id: .refreshCatalog,
                 title: loadingCatalog
-                    ? String(localized: "Checking 1103945342/LurosPets…")
-                    : String(localized: "Check Official Pet Repository"),
+                    ? String(localized: "Checking…")
+                    : String(localized: "Check for Updates"),
                 subtitle: catalogStatus,
                 busy: loadingCatalog,
             ),
@@ -199,8 +232,7 @@ final class DesktopPetController: TableController {
         if catalogEntries.isEmpty && !loadingCatalog {
             remoteRows.append(Row(
                 id: .catalogEmpty,
-                title: String(localized: "No Remote Pets Loaded"),
-                subtitle: String(localized: "Tap above to fetch pets from 1103945342/LurosPets."),
+                title: String(localized: "No Pets Loaded"),
             ))
         } else {
             for entry in catalogEntries {
@@ -211,12 +243,12 @@ final class DesktopPetController: TableController {
                     subtitle = String(localized: "Downloading…")
                 } else if let existing = installedPack {
                     if existing.version == entry.version {
-                        subtitle = String(localized: "Installed · v\(entry.version)")
+                        subtitle = "v\(entry.version)"
                     } else {
-                        subtitle = String(localized: "Update available · v\(entry.version)")
+                        subtitle = String(localized: "Update · v\(entry.version)")
                     }
                 } else {
-                    subtitle = entry.localizedDescription ?? "v\(entry.version)"
+                    subtitle = "v\(entry.version)"
                 }
                 remoteRows.append(Row(
                     id: .remoteAvatar(entry.id),
@@ -232,40 +264,32 @@ final class DesktopPetController: TableController {
         dataSource.headerTitle = { section in
             switch section {
             case .control: String(localized: "Floating HUD")
-            case .appearance: String(localized: "Bubble & Appearance")
-            case .installedPets: String(localized: "Installed Pets")
-            case .remoteCatalog: String(localized: "Official Store · LurosPets")
+            case .behavior: String(localized: "Behavior")
+            case .appearance: String(localized: "Appearance")
+            case .installedPets: String(localized: "Installed")
+            case .remoteCatalog: String(localized: "Store")
             }
         }
-        dataSource.footerTitle = { section in
-            switch section {
-            case .control:
-                String(localized: "Tap the pet to toggle its Ark Pixel marquee bubble. Drag near a screen edge to dock, or long-press for active conversations and controls.")
-            case .installedPets:
-                String(localized: "Swipe left to remove a downloaded pet pack or reset a hot-updated built-in pet.")
-            case .remoteCatalog:
-                String(localized: "Hot-updates sprite sheets directly from github.com/1103945342/LurosPets without restarting Luros.")
-            case .appearance:
-                nil
-            }
-        }
+        dataSource.footerTitle = { _ in nil }
         dataSource.update(sections, reconfigure: true)
     }
 
     private func cell(in tableView: UITableView, row: Row) -> UITableViewCell {
         if let switchOn = row.switchOn {
             let cell = tableView.dequeueReusableCell(withIdentifier: "pet-switch")
-                ?? UITableViewCell(style: .subtitle, reuseIdentifier: "pet-switch")
-            var content = cell.defaultContentConfiguration()
+                ?? UITableViewCell(style: .default, reuseIdentifier: "pet-switch")
+            var content = UIListContentConfiguration.cell()
             content.text = row.title
-            content.secondaryText = row.subtitle
-            content.secondaryTextProperties.color = .secondaryLabel
             cell.contentConfiguration = content
             cell.selectionStyle = .none
             let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
             toggle.isOn = switchOn
-            toggle.removeTarget(nil, action: nil, for: .allEvents)
-            toggle.addTarget(self, action: #selector(enableSwitchChanged(_:)), for: .valueChanged)
+            toggle.accessibilityLabel = row.title
+            let rowID = row.id
+            toggle.addAction(UIAction(identifier: UIAction.Identifier("pet-switch")) { [weak self] action in
+                guard let sender = action.sender as? UISwitch else { return }
+                self?.switchChanged(rowID, isOn: sender.isOn)
+            }, for: .valueChanged)
             cell.accessoryView = toggle
             return cell
         }
@@ -273,40 +297,55 @@ final class DesktopPetController: TableController {
         if let sliderVal = row.sliderValue {
             let cell = tableView.dequeueReusableCell(withIdentifier: "pet-slider") as? DesktopPetSliderCell
                 ?? DesktopPetSliderCell(style: .default, reuseIdentifier: "pet-slider")
-            let isSize = (row.id == .sizeSlider)
+            let rowID = row.id
+            let step: Float = switch rowID {
+            case .sizeSlider: 2
+            case .idleOpacitySlider: 5
+            default: 1
+            }
             cell.configure(
                 title: row.title,
                 valueText: row.subtitle ?? "",
                 value: sliderVal,
                 min: row.sliderMin,
                 max: row.sliderMax,
-                step: isSize ? 2 : 1,
+                step: step,
             ) { newValue in
-                var next = PetHUDController.shared.settings
-                if isSize {
+                let ctrl = PetHUDController.shared
+                switch rowID {
+                case .sizeSlider:
+                    var next = ctrl.settings
                     next.size = Double(newValue)
-                    PetHUDController.shared.updateSettings(next, mask: LPFieldMask.size.rawValue)
-                } else {
+                    ctrl.updateSettings(next, mask: LPFieldMask.size.rawValue)
+                case .fpsSlider:
+                    var next = ctrl.settings
                     next.fps = Double(newValue)
-                    PetHUDController.shared.updateSettings(next, mask: LPFieldMask.rate.rawValue)
+                    ctrl.updateSettings(next, mask: LPFieldMask.rate.rawValue)
+                case .idleOpacitySlider:
+                    ctrl.idleOpacity = Double(newValue) / 100.0
+                default:
+                    break
                 }
             }
             return cell
         }
 
         let cell = tableView.dequeueReusableCell(withIdentifier: "pet-row")
-            ?? UITableViewCell(style: .subtitle, reuseIdentifier: "pet-row")
+            ?? UITableViewCell(style: .value1, reuseIdentifier: "pet-row")
         var content = UIListContentConfiguration.valueCell()
         content.text = row.title
         content.secondaryText = row.subtitle
         content.secondaryTextProperties.color = .secondaryLabel
+        content.textProperties.color = (row.id == .resetPosition || row.id == .refreshCatalog)
+            ? .tintColor
+            : .label
         cell.contentConfiguration = content
         cell.accessoryView = nil
         cell.selectionStyle = .default
         cell.accessoryType = .none
 
         switch row.id {
-        case .interactionMode, .lifecycleMode, .bubbleMode:
+        case .interactionMode, .lifecycleMode, .bubbleMode, .tapAction:
             cell.accessoryType = .disclosureIndicator
         case .installedAvatar:
             cell.accessoryType = row.selected ? .checkmark : .none
@@ -326,14 +365,22 @@ final class DesktopPetController: TableController {
             }
         case .catalogEmpty:
             cell.selectionStyle = .none
-        case .resetPosition, .enabled, .sizeSlider, .fpsSlider:
+        case .resetPosition, .enabled, .showInApp, .edgeDocking, .lockPosition,
+             .sizeSlider, .fpsSlider, .idleOpacitySlider:
             break
         }
         return cell
     }
 
-    @objc private func enableSwitchChanged(_ sender: UISwitch) {
-        PetHUDController.shared.setEnabled(sender.isOn)
+    private func switchChanged(_ id: RowID, isOn: Bool) {
+        let ctrl = PetHUDController.shared
+        switch id {
+        case .enabled: ctrl.setEnabled(isOn)
+        case .showInApp: ctrl.showInApp = isOn
+        case .edgeDocking: ctrl.edgeDocking = isOn
+        case .lockPosition: ctrl.lockPosition = isOn
+        default: break
+        }
         reloadAll()
     }
 
@@ -384,6 +431,20 @@ final class DesktopPetController: TableController {
             }
             navigationController?.pushViewController(picker, animated: true)
 
+        case .tapAction:
+            let actions = PetHUDTapAction.allCases
+            let picker = SettingChoiceController(
+                title: String(localized: "Tap Action"),
+                options: actions.map(\.title),
+                selected: PetHUDController.shared.tapAction.rawValue,
+            ) { [weak self] index in
+                if let action = PetHUDTapAction(rawValue: index) {
+                    PetHUDController.shared.tapAction = action
+                    self?.reloadAll()
+                }
+            }
+            navigationController?.pushViewController(picker, animated: true)
+
         case .resetPosition:
             PetHUDController.shared.resetPosition()
 
@@ -398,9 +459,15 @@ final class DesktopPetController: TableController {
             guard let entry = catalogEntries.first(where: { $0.id == id }),
                   !downloadingIDs.contains(id)
             else { return }
-            installRemotePack(entry)
+            let installed = PetPackStore.shared.allInstalledChoices().first { $0.id == id }
+            if let existing = installed, existing.version == entry.version {
+                presentUpToDateAlert(for: entry)
+            } else {
+                installRemotePack(entry)
+            }
 
-        case .enabled, .sizeSlider, .fpsSlider, .catalogEmpty:
+        case .enabled, .showInApp, .edgeDocking, .lockPosition,
+             .sizeSlider, .fpsSlider, .idleOpacitySlider, .catalogEmpty:
             break
         }
     }
@@ -453,6 +520,26 @@ final class DesktopPetController: TableController {
                 }
             }
         }
+    }
+
+    private func presentUpToDateAlert(for entry: RemotePetCatalogEntry) {
+        let isActive = PetHUDController.shared.avatarID == entry.id
+        let alert = UIAlertController(
+            title: entry.localizedName,
+            message: String(localized: "Already installed at the latest version (v\(entry.version))."),
+            preferredStyle: .alert,
+        )
+        if !isActive {
+            alert.addAction(UIAlertAction(title: String(localized: "Use This Pet"), style: .default) { [weak self] _ in
+                PetHUDController.shared.selectAvatar(entry.id)
+                self?.reloadAll()
+            })
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Redownload"), style: .default) { [weak self] _ in
+            self?.installRemotePack(entry)
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        present(alert, animated: true)
     }
 
     private func installRemotePack(_ entry: RemotePetCatalogEntry) {

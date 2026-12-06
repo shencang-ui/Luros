@@ -98,6 +98,9 @@ final class TerminalSession {
     private var attachTask: Task<Void, Never>?
     private var attachToken = 0
     private var emulator: InMemoryTerminalSession?
+    /// Live surface retained across page closes and background transitions so
+    /// re-entering resumes incrementally instead of rebuilding and replaying.
+    var retainedSurface: TerminalSurfaceHost?
     private var exitStatus: Int32?
     private var exitSignal: Int32?
     private var ending: TerminalEnding?
@@ -185,15 +188,21 @@ final class TerminalSession {
 
     // MARK: - Attaching
 
-    /// Shows this session on a fresh surface: opens the shell when there is
-    /// none, then replays the task's history into `emulator` and follows it.
-    func attach(emulator newEmulator: InMemoryTerminalSession, columns: Int, rows: Int) {
+    /// Shows this session on a surface: opens the shell when there is none,
+    /// then replays (or incrementally resumes, when `preserveCursor` is true)
+    /// the task's history into `emulator` and follows it.
+    func attach(
+        emulator newEmulator: InMemoryTerminalSession,
+        columns: Int,
+        rows: Int,
+        preserveCursor: Bool = false
+    ) {
         attachToken += 1
         let token = attachToken
         attachTask?.cancel()
         attachTask = nil
         emulator = newEmulator
-        attachment.begin(openShell: taskID == nil)
+        attachment.begin(openShell: taskID == nil, preserveCursor: preserveCursor && taskID != nil)
         input.setAccepting(false)
         input.beginReplay()
         refreshPhase()
@@ -203,22 +212,27 @@ final class TerminalSession {
         }
     }
 
-    /// The page went away (closed, or the app left the foreground). The shell
-    /// stays: the poll stops and the socket closes, and a later attach replays
-    /// the history into a new surface. A shell still being opened is kept and
-    /// recorded, not killed.
-    func detach() {
+    /// Pauses live polling and closes the keyboard socket while keeping the
+    /// rendered surface and cursor in memory for instant incremental resume.
+    func suspendSurface() {
         attachment.detach()
         attachToken += 1
         attachTask?.cancel()
         attachTask = nil
-        emulator = nil
         input.setAccepting(false)
         input.endReplay()
         input.attach(nil)
-        resize.reset()
         refreshPhase()
         onChange?()
+    }
+
+    /// The page went away permanently or the surface is being discarded. The
+    /// shell stays running on the host; a later attach replays from history.
+    func detach() {
+        retainedSurface = nil
+        emulator = nil
+        resize.reset()
+        suspendSurface()
     }
 
     /// Asks the host to end the shell. The session is finished here at once;
@@ -317,6 +331,9 @@ final class TerminalSession {
             return
         }
         guard let taskID else { return }
+        if let sessionID {
+            resize.configure(service: .app, sessionID: sessionID)
+        }
         // A task that has already finished may refuse a descriptor; its events
         // are still readable, and the exit reason is worth showing. So the
         // read-only attach is a fallback, never a lost batch.
@@ -622,6 +639,7 @@ final class TerminalSession {
     /// Asks the page for a fresh surface: this one can take nothing more, and
     /// the keys stay closed until a replay has been parsed into its successor.
     private func readyForRebuild() {
+        retainedSurface = nil
         emulator = nil
         pendingFeeds.removeAll()
         input.setAccepting(false)
@@ -779,6 +797,7 @@ final class TerminalSession {
                 runtimeMilliseconds: runtime
             )
         }
+        retainedSurface = nil
         emulator = nil
         attachTask = nil
         // A finished task is not something to attach to again, so its record
@@ -790,6 +809,7 @@ final class TerminalSession {
 
     /// The surface is let go without touching the shell.
     private func releaseSurface() {
+        retainedSurface = nil
         emulator = nil
         input.setAccepting(false)
         input.endReplay()

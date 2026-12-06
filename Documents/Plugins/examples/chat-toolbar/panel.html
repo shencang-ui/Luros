@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>聊天标题栏配置</title>
+<style>
+  :root {
+    --luros-bg: #f4f5f7;
+    --luros-card: #ffffff;
+    --luros-fg: #141519;
+    --luros-muted: #656c7a;
+    --luros-accent: #007aff;
+    --luros-border: rgba(0, 0, 0, 0.09);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 16px 14px 40px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    background: var(--luros-bg);
+    color: var(--luros-fg);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  h2 { font-size: 13px; font-weight: 600; color: var(--luros-muted); margin: 18px 4px 8px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .card {
+    background: var(--luros-card);
+    border: 1px solid var(--luros-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--luros-border);
+    gap: 10px;
+  }
+  .row:last-child { border-bottom: none; }
+  .row-meta { flex: 1; min-width: 0; }
+  .row-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-sub { font-size: 12px; color: var(--luros-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn {
+    border: 1px solid var(--luros-border);
+    background: var(--luros-card);
+    color: var(--luros-fg);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn.primary { background: var(--luros-accent); color: #fff; border-color: transparent; }
+  .btn.danger { color: #ff3b30; }
+  .btn.sm { padding: 4px 8px; font-size: 12px; }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .form { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--luros-muted); }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--luros-border);
+    border-radius: 8px;
+    background: var(--luros-bg);
+    color: var(--luros-fg);
+    font-size: 14px;
+    font-family: inherit;
+  }
+  textarea { min-height: 84px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .status { font-size: 12px; color: var(--luros-muted); margin-top: 6px; padding: 0 4px; }
+  .pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: rgba(128,128,128,0.14);
+    color: var(--luros-muted);
+    margin-right: 4px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <h2 style="margin-top:0">布局设置</h2>
+  <div class="card">
+    <div class="row">
+      <div class="row-meta">
+        <div class="row-title">标题栏平铺上限</div>
+        <div class="row-sub">超出数量自动折叠进自定义溢出菜单</div>
+      </div>
+      <select id="maxVisible" style="width:84px">
+        <option value="0">0</option>
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5">5</option>
+        <option value="6">6</option>
+      </select>
+    </div>
+    <div class="row">
+      <div class="row-meta">
+        <div class="row-title">隐藏原生「更多 …」按钮</div>
+        <div class="row-sub">开启后仍可通过本插件触发原菜单子项</div>
+      </div>
+      <input type="checkbox" id="hideNativeMore" style="width:20px;height:20px">
+    </div>
+  </div>
+
+  <h2>已配置的标题栏入口</h2>
+  <div class="card" id="itemsList"></div>
+
+  <h2>添加新入口</h2>
+  <div class="card">
+    <div class="form">
+      <label>动作分类
+        <select id="kind">
+          <option value="settings">设置 / 设置子页面</option>
+          <option value="moreMenu">聊天「更多 …」菜单子项</option>
+          <option value="chatAction">聊天快捷动作</option>
+          <option value="url">打开 URL / Scheme</option>
+          <option value="native">高级：任意 ObjC 控制器 / Selector</option>
+        </select>
+      </label>
+
+      <label id="presetWrap">选择目标
+        <select id="preset"></select>
+      </label>
+
+      <label id="promptWrap" class="hidden">预设 Prompt 内容
+        <input type="text" id="promptInput" placeholder="例如：帮我总结一下当前进度">
+      </label>
+
+      <label id="urlWrap" class="hidden">URL / Scheme
+        <input type="text" id="urlInput" placeholder="例如：lurosdev://pet-settings">
+      </label>
+
+      <label id="nativeClassWrap" class="hidden">目标类名（如 SettingsViewController / ChatController）
+        <input type="text" id="nativeClassInput" placeholder="例如：MemoriesController">
+      </label>
+
+      <label id="nativeSelWrap" class="hidden">Selector（留空则直接作为页面 Push 推入）
+        <input type="text" id="nativeSelInput" placeholder="例如：presentModelSheet">
+      </label>
+
+      <label>显示名称
+        <input type="text" id="titleInput" placeholder="例如：设置">
+      </label>
+
+      <label>SF Symbol 图标名
+        <input type="text" id="symbolInput" placeholder="例如：gearshape / terminal / sparkles">
+      </label>
+
+      <div class="bar">
+        <button class="btn primary" id="addBtn">添加到标题栏</button>
+        <button class="btn" id="resetBtn">恢复默认</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>JSON 导入 / 导出</h2>
+  <div class="card">
+    <div class="form">
+      <textarea id="jsonBox" spellcheck="false"></textarea>
+      <div class="bar">
+        <button class="btn" id="exportBtn">刷新 JSON</button>
+        <button class="btn primary" id="importBtn">导入并应用</button>
+      </div>
+    </div>
+  </div>
+  <div class="status" id="status"></div>
+
+<script>
+(function() {
+  var PRESETS = {
+    settings: [
+      { target: 'root', title: '设置', symbol: 'gearshape' },
+      { target: 'preferences', title: '偏好设置', symbol: 'slider.horizontal.3' },
+      { target: 'desktopPet', title: '桌面宠物', symbol: 'pawprint' },
+      { target: 'modelProviders', title: '模型供应商', symbol: 'cpu' },
+      { target: 'defaultModels', title: '默认模型', symbol: 'sparkles' },
+      { target: 'permissionMode', title: '权限模式', symbol: 'shield' },
+      { target: 'promptInjection', title: '提示词注入', symbol: 'text.quote' },
+      { target: 'memories', title: '记忆', symbol: 'brain' },
+      { target: 'skills', title: '技能', symbol: 'wand.and.stars' },
+      { target: 'plugins', title: '插件', symbol: 'puzzlepiece.extension' },
+      { target: 'toolchain', title: '工具链', symbol: 'hammer' },
+      { target: 'sdks', title: 'SDK', symbol: 'shippingbox' },
+      { target: 'developmentTools', title: '第三方工具', symbol: 'wrench.and.screwdriver' },
+      { target: 'apps', title: '应用管理', symbol: 'app.badge' },
+      { target: 'templates', title: '项目模板', symbol: 'doc.on.doc' },
+      { target: 'storage', title: '存储空间', symbol: 'internaldrive' },
+      { target: 'git', title: 'Git 设置', symbol: 'arrow.triangle.branch' },
+      { target: 'weChat', title: '微信 ClawBot', symbol: 'message' },
+      { target: 'about', title: '关于', symbol: 'info.circle' }
+    ],
+    moreMenu: [
+      { target: 'terminal', title: '终端', symbol: 'terminal' },
+      { target: 'files', title: '浏览文件', symbol: 'folder' },
+      { target: 'git', title: '打开 Git', symbol: 'arrow.triangle.branch' },
+      { target: 'newChat', title: '新建对话', symbol: 'square.and.pencil' },
+      { target: 'rename', title: '重命名对话', symbol: 'pencil' },
+      { target: 'compact', title: '压缩上下文', symbol: 'doc.text' },
+      { target: 'team', title: '团队', symbol: 'person.3' },
+      { target: 'distribute', title: '分发打包', symbol: 'square.and.arrow.up' },
+      { target: 'delete', title: '删除对话', symbol: 'trash' }
+    ],
+    chatAction: [
+      { target: 'modelSheet', title: '切换模型', symbol: 'cpu' },
+      { target: 'toggleSidebar', title: '侧边栏', symbol: 'sidebar.left' },
+      { target: 'sendPrompt', title: '发送预设 Prompt', symbol: 'paperplane' },
+      { target: 'openToolbarConfig', title: '标题栏配置', symbol: 'slider.horizontal.3' }
+    ]
+  };
+
+  var config = { maxVisible: 3, hideNativeMore: false, items: [] };
+
+  function $(id) { return document.getElementById(id); }
+  function setStatus(msg) { $('status').textContent = msg || ''; }
+
+  function kindLabel(kind) {
+    return {
+      settings: '设置',
+      moreMenu: '更多菜单',
+      chatAction: '聊天动作',
+      url: 'URL',
+      native: 'ObjC'
+    }[kind] || kind;
+  }
+
+  function renderPresetOptions() {
+    var kind = $('kind').value;
+    var list = PRESETS[kind];
+    $('presetWrap').classList.toggle('hidden', !list);
+    $('urlWrap').classList.toggle('hidden', kind !== 'url');
+    $('nativeClassWrap').classList.toggle('hidden', kind !== 'native');
+    $('nativeSelWrap').classList.toggle('hidden', kind !== 'native');
+
+    var sel = $('preset');
+    sel.innerHTML = '';
+    if (list) {
+      for (var i = 0; i < list.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = list[i].target;
+        opt.textContent = list[i].title + ' (' + list[i].target + ')';
+        sel.appendChild(opt);
+      }
+      applyPresetSelection();
+    } else {
+      $('promptWrap').classList.add('hidden');
+    }
+  }
+
+  function applyPresetSelection() {
+    var kind = $('kind').value;
+    var list = PRESETS[kind] || [];
+    var target = $('preset').value;
+    var found = list.find(function(x) { return x.target === target; });
+    if (found) {
+      $('titleInput').value = found.title;
+      $('symbolInput').value = found.symbol;
+    }
+    $('promptWrap').classList.toggle('hidden', !(kind === 'chatAction' && target === 'sendPrompt'));
+  }
+
+  function renderList() {
+    $('maxVisible').value = String(config.maxVisible);
+    $('hideNativeMore').checked = Boolean(config.hideNativeMore);
+    $('jsonBox').value = JSON.stringify(config, null, 2);
+
+    var wrap = $('itemsList');
+    wrap.innerHTML = '';
+    if (!config.items.length) {
+      var empty = document.createElement('div');
+      empty.className = 'row';
+      empty.innerHTML = '<div class="row-sub">暂无入口，在下方添加。</div>';
+      wrap.appendChild(empty);
+      return;
+    }
+    config.items.forEach(function(item, idx) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      var badge = idx < config.maxVisible ? '平铺' : '折叠';
+      row.innerHTML =
+        '<div class="row-meta">' +
+          '<div class="row-title">' + escapeHTML(item.title) + '</div>' +
+          '<div class="row-sub"><span class="pill">' + badge + '</span><span class="pill">' +
+            escapeHTML(kindLabel(item.kind)) + '</span>' + escapeHTML(item.symbol || '') + ' · ' +
+            escapeHTML(item.target || item.className || item.url || '') +
+          '</div>' +
+        '</div>' +
+        '<div class="actions">' +
+          '<button class="btn sm" data-act="up">↑</button>' +
+          '<button class="btn sm" data-act="down">↓</button>' +
+          '<button class="btn sm" data-act="test">试</button>' +
+          '<button class="btn sm danger" data-act="del">删</button>' +
+        '</div>';
+      row.querySelector('[data-act="up"]').onclick = function() { moveItem(idx, -1); };
+      row.querySelector('[data-act="down"]').onclick = function() { moveItem(idx, 1); };
+      row.querySelector('[data-act="test"]').onclick = function() {
+        window.luros.invoke('runItem', item).then(function() {
+          setStatus('已触发：' + item.title);
+        }, function(err) {
+          setStatus('触发失败：' + (err && err.message ? err.message : String(err)));
+        });
+      };
+      row.querySelector('[data-act="del"]').onclick = function() {
+        config.items.splice(idx, 1);
+        persist('已删除入口');
+      };
+      wrap.appendChild(row);
+    });
+  }
+
+  function escapeHTML(s) {
+    return String(s || '').replace(/[&<>"']/g, function(c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function moveItem(idx, delta) {
+    var next = idx + delta;
+    if (next < 0 || next >= config.items.length) return;
+    var tmp = config.items[idx];
+    config.items[idx] = config.items[next];
+    config.items[next] = tmp;
+    persist('已调整顺序');
+  }
+
+  function persist(msg) {
+    renderList();
+    window.luros.invoke('saveConfig', config).then(function(res) {
+      if (res && res.config) config = res.config;
+      renderList();
+      setStatus(msg || '已保存并应用到标题栏');
+    }, function(err) {
+      setStatus('保存失败：' + (err && err.message ? err.message : String(err)));
+    });
+  }
+
+  $('kind').onchange = renderPresetOptions;
+  $('preset').onchange = applyPresetSelection;
+  $('maxVisible').onchange = function() {
+    config.maxVisible = Number($('maxVisible').value);
+    persist('已更新平铺上限');
+  };
+  $('hideNativeMore').onchange = function() {
+    config.hideNativeMore = $('hideNativeMore').checked;
+    persist('已更新原生菜单显示状态');
+  };
+
+  $('addBtn').onclick = function() {
+    var kind = $('kind').value;
+    var item = {
+      id: 'item-' + Date.now(),
+      kind: kind,
+      title: ($('titleInput').value || '').trim() || '快捷入口',
+      symbol: ($('symbolInput').value || '').trim() || 'sparkles',
+      target: ''
+    };
+    if (PRESETS[kind]) {
+      item.target = $('preset').value;
+      if (kind === 'chatAction' && item.target === 'sendPrompt') {
+        item.prompt = ($('promptInput').value || '').trim();
+      }
+    } else if (kind === 'url') {
+      item.url = ($('urlInput').value || '').trim();
+      item.target = item.url;
+    } else if (kind === 'native') {
+      item.className = ($('nativeClassInput').value || '').trim();
+      item.selector = ($('nativeSelInput').value || '').trim() || undefined;
+      item.push = !item.selector;
+      item.target = item.className;
+    }
+    config.items.push(item);
+    persist('已添加：' + item.title);
+  };
+
+  $('resetBtn').onclick = function() {
+    window.luros.invoke('resetDefault').then(function(res) {
+      if (res && res.config) config = res.config;
+      renderList();
+      setStatus('已恢复默认配置');
+    });
+  };
+
+  $('exportBtn').onclick = function() {
+    $('jsonBox').value = JSON.stringify(config, null, 2);
+    setStatus('已刷新导出 JSON');
+  };
+
+  $('importBtn').onclick = function() {
+    try {
+      var parsed = JSON.parse($('jsonBox').value);
+      config = parsed;
+      persist('已导入 JSON 并应用');
+    } catch (e) {
+      setStatus('JSON 解析失败：' + e.message);
+    }
+  };
+
+  renderPresetOptions();
+  if (window.luros && window.luros.invoke) {
+    window.luros.invoke('getConfig').then(function(res) {
+      if (res && res.config) config = res.config;
+      renderList();
+      if (res && !res.granted) {
+        setStatus('提示：请在「设置 ▸ 插件」中为本插件授予 Native 权限。');
+      }
+    }, function(err) {
+      setStatus('读取配置失败：' + (err && err.message ? err.message : String(err)));
+    });
+  } else {
+    renderList();
+  }
+})();
+</script>
+</body>
+</html>

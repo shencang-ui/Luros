@@ -70,11 +70,15 @@ struct TerminalAttachment: Equatable {
     private(set) var catchUpEnd: UInt64?
 
     /// A page is taking this session: open the shell when there is none, or
-    /// reattach to the one there is.
-    mutating func begin(openShell: Bool) {
+    /// reattach to the one there is. When `preserveCursor` is true, an existing
+    /// preserved surface resumes from the last applied sequence instead of
+    /// replaying from `resumeFrom`.
+    mutating func begin(openShell: Bool, preserveCursor: Bool = false) {
         wantsSurface = true
         retries = 0
-        cursor = resumeFrom
+        if !preserveCursor {
+            cursor = resumeFrom
+        }
         catchUpEnd = nil
         phase = openShell ? .opening : .reconnecting
     }

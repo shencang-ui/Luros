@@ -14,14 +14,31 @@ import UIKit
 final class TerminalAppearance {
     static let shared = TerminalAppearance()
 
+    private static let fontSizeDefaultsKey = "terminal.fontSize"
+    private static let fontSizeRange: ClosedRange<Float> = 4 ... 64
+
     let controller: TerminalController
+    private(set) var fontSize: Float?
 
     private init() {
+        let saved = UserDefaults.standard.object(forKey: Self.fontSizeDefaultsKey) as? NSNumber
+        if let value = saved?.floatValue, Self.fontSizeRange.contains(value) {
+            fontSize = value
+        }
         controller = TerminalController(
             configSource: .none,
             theme: Self.theme(named: nil),
             terminalConfiguration: Self.baseConfiguration
         )
+    }
+
+    /// Persists a user-chosen font size (e.g. from pinch-to-zoom) so future
+    /// terminal surfaces open at the same scale.
+    func updateFontSize(_ newValue: Float?) {
+        guard let newValue, Self.fontSizeRange.contains(newValue) else { return }
+        guard fontSize != newValue else { return }
+        fontSize = newValue
+        UserDefaults.standard.set(newValue, forKey: Self.fontSizeDefaultsKey)
     }
 
     /// A surface, with the terminal's I/O carried by `backend`. The working
@@ -30,7 +47,7 @@ final class TerminalAppearance {
     func surfaceOptions(backend: InMemoryTerminalSession) -> TerminalSurfaceOptions {
         TerminalSurfaceOptions(
             backend: .inMemory(backend),
-            fontSize: nil,
+            fontSize: fontSize,
             workingDirectory: nil,
             envVars: [:],
             command: nil,

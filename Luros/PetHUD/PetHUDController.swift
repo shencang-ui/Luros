@@ -63,6 +63,23 @@ enum PetHUDBubbleMode: Int, CaseIterable, Sendable {
     }
 }
 
+/// Single-tap actions selectable in Settings ▸ Desktop Pet.
+enum PetHUDTapAction: Int, CaseIterable, Sendable {
+    case toggleBubble = 0
+    case openMenu = 1
+    case openLuros = 2
+    case toggleDock = 3
+
+    var title: String {
+        switch self {
+        case .toggleBubble: String(localized: "Toggle Bubble")
+        case .openMenu: String(localized: "Quick Menu")
+        case .openLuros: String(localized: "Open Luros")
+        case .toggleDock: String(localized: "Dock / Undock")
+        }
+    }
+}
+
 enum PetHUDState: Equatable, Sendable {
     case stopped
     case starting
@@ -80,7 +97,10 @@ final class PetHUDController {
         static let enabled = "petHUD.enabled"
         static let interactive = "petHUD.interactive"
         static let lifecycle = "petHUD.lifecycle"
+        static let showInApp = "petHUD.showInApp"
     }
+
+    private var appInForeground = true
 
     private(set) var state: PetHUDState = .stopped
     private(set) var statusText: String = String(localized: "Off")
@@ -118,6 +138,17 @@ final class PetHUDController {
         }
     }
 
+    var showInApp: Bool {
+        get {
+            UserDefaults.standard.bool(forKey: Keys.showInApp)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Keys.showInApp)
+            syncInAppSuppression()
+            notifyChanged()
+        }
+    }
+
     var bubbleMode: PetHUDBubbleMode {
         get {
             PetHUDBubbleMode(rawValue: Int(settings.bubbleMode)) ?? .smartTap
@@ -126,6 +157,42 @@ final class PetHUDController {
             var next = settings
             next.bubbleMode = Double(newValue.rawValue)
             updateSettings(next, mask: LPFieldMask.bubbleMode.rawValue)
+        }
+    }
+
+    var idleOpacity: Double {
+        get { settings.idleOpacity }
+        set {
+            var next = settings
+            next.idleOpacity = newValue
+            updateSettings(next, mask: LPFieldMask.idleOpacity.rawValue)
+        }
+    }
+
+    var edgeDocking: Bool {
+        get { settings.edgeDocking >= 0.5 }
+        set {
+            var next = settings
+            next.edgeDocking = newValue ? 1.0 : 0.0
+            updateSettings(next, mask: LPFieldMask.edgeDocking.rawValue)
+        }
+    }
+
+    var lockPosition: Bool {
+        get { settings.lockPosition >= 0.5 }
+        set {
+            var next = settings
+            next.lockPosition = newValue ? 1.0 : 0.0
+            updateSettings(next, mask: LPFieldMask.lockPosition.rawValue)
+        }
+    }
+
+    var tapAction: PetHUDTapAction {
+        get { PetHUDTapAction(rawValue: Int(settings.tapAction)) ?? .toggleBubble }
+        set {
+            var next = settings
+            next.tapAction = Double(newValue.rawValue)
+            updateSettings(next, mask: LPFieldMask.tapAction.rawValue)
         }
     }
 
@@ -170,11 +237,29 @@ final class PetHUDController {
                         ? String(localized: "Running · Interactive")
                         : String(localized: "Running · Pass-Through")
                     self.avatarID = LPLoadAvatarID()
+                    self.syncInAppSuppression()
                     self.notifyChanged()
                 } else if self.isEnabled && self.state != .starting && self.state != .stopping {
                     self.start()
                 }
             }
+        }
+    }
+
+    func handleAppForegroundChanged(_ inForeground: Bool) {
+        appInForeground = inForeground
+        syncInAppSuppression()
+    }
+
+    private func syncInAppSuppression() {
+        let suppressedValue: Double = (appInForeground && !showInApp) ? 1.0 : 0.0
+        var next = settings
+        next.suppressed = suppressedValue
+        settings = next
+        guard state == .running else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var report = LPReport()
+            _ = LPSendApply(next, LPFieldMask.suppressed.rawValue, &report)
         }
     }
 
@@ -302,6 +387,9 @@ final class PetHUDController {
                     self.statusText = String(localized: "Off")
                 }
                 self.avatarID = LPLoadAvatarID()
+                if self.state == .running {
+                    self.syncInAppSuppression()
+                }
                 self.notifyChanged()
             }
         }
@@ -374,6 +462,7 @@ final class PetHUDController {
                     self.statusText = report.interactive != 0
                         ? String(localized: "Running · Interactive")
                         : String(localized: "Running · Pass-Through")
+                    self.syncInAppSuppression()
                     self.notifyChanged()
                 }
                 return
@@ -397,6 +486,7 @@ final class PetHUDController {
                     self.statusText = report.interactive != 0
                         ? String(localized: "Running · Interactive")
                         : String(localized: "Running · Pass-Through")
+                    self.syncInAppSuppression()
                     self.notifyChanged()
                 }
                 return
@@ -447,6 +537,7 @@ final class PetHUDController {
                     self.statusText = report.interactive != 0
                         ? String(localized: "Running · Interactive")
                         : String(localized: "Running · Pass-Through")
+                    self.syncInAppSuppression()
                 } else {
                     self.state = .error
                     self.statusText = String(localized: "Pet HUD failed to initialize window context")

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "community.chat-toolbar",
+  "name": "Chat Toolbar",
+  "version": "1.0.0",
+  "author": "Luros",
+  "description": "Customize chat title-bar shortcuts for Settings, any Settings sub-page, More menu actions, quick prompts, URLs, and arbitrary native ObjC entry points.",
+  "main": "backend.js",
+  "capabilities": ["native"],
+  "ui": {
+    "entry": "panel.html",
+    "title": "Chat Toolbar",
+    "localizedTitles": {
+      "zh-Hans": "聊天标题栏"
+    },
+    "placement": ["plugins"]
+  }
+}

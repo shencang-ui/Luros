@@ -166,6 +166,7 @@ final class TerminalResizeRelay: @unchecked Sendable {
     private var lastSent: TerminalGridSize?
     private var pending: TerminalGridSize?
     private var inFlight = false
+    private var deferred = false
 
     func configure(service: LurosService, sessionID: String) {
         lock.lock()
@@ -181,7 +182,25 @@ final class TerminalResizeRelay: @unchecked Sendable {
         service = nil
         sessionID = nil
         pending = nil
+        deferred = false
         lock.unlock()
+    }
+
+    /// Temporarily holds resize dispatches (e.g. during a keyboard animation)
+    /// and flushes the latest size once `deferred` returns to `false`.
+    func setDeferred(_ deferred: Bool) {
+        lock.lock()
+        self.deferred = deferred
+        let shouldStart = !deferred && !inFlight && pending != nil && service != nil && sessionID != nil
+        if shouldStart {
+            inFlight = true
+        }
+        let service = self.service
+        let sessionID = self.sessionID
+        lock.unlock()
+        if shouldStart, let service, let sessionID {
+            startFlush(service: service, sessionID: sessionID)
+        }
     }
 
     func request(columns: Int, rows: Int) {
@@ -192,8 +211,10 @@ final class TerminalResizeRelay: @unchecked Sendable {
             return
         }
         pending = size
-        let shouldStart = !inFlight
-        inFlight = true
+        let shouldStart = !deferred && !inFlight
+        if shouldStart {
+            inFlight = true
+        }
         let service = self.service
         let sessionID = self.sessionID
         lock.unlock()
@@ -204,6 +225,10 @@ final class TerminalResizeRelay: @unchecked Sendable {
             lock.unlock()
             return
         }
+        startFlush(service: service, sessionID: sessionID)
+    }
+
+    private func startFlush(service: LurosService, sessionID: String) {
         Task.detached { [weak self] in
             guard let self else { return }
             while let next = takeNext() {
@@ -216,12 +241,11 @@ final class TerminalResizeRelay: @unchecked Sendable {
         }
     }
 
-    /// The next size to send, or nil once nothing is queued. Non-async so the
-    /// lock is taken outside an async context.
+    /// The next size to send, or nil once nothing is queued or deferred.
     private func takeNext() -> TerminalGridSize? {
         lock.lock()
         defer { lock.unlock() }
-        guard let next = pending else {
+        guard !deferred, let next = pending else {
             inFlight = false
             return nil
         }

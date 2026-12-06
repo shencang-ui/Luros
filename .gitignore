@@ -17,3 +17,4 @@ Documents/Banner/Tool/node_modules/
 
 # Device build output (Scripts/device/build.py)
 Builds/Device/
+/Builds/

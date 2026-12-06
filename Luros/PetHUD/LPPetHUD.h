@@ -43,14 +43,26 @@ typedef NS_ENUM(NSInteger, LPBubbleMode) {
     LPBubbleAlwaysWorking = 3 // Visible whenever a session is working/waiting
 };
 
+typedef NS_ENUM(NSInteger, LPTapAction) {
+    LPTapToggleBubble = 0, // Toggle marquee bubble (default)
+    LPTapOpenMenu = 1,     // Open quick context menu
+    LPTapOpenLuros = 2,    // Jump back to Luros / current chat
+    LPTapToggleDock = 3    // Dock to nearest edge or undock
+};
+
 typedef struct {
-    double size;       // 32..144 pt
-    double x;          // 0..1
-    double y;          // 0..1
-    double fps;        // 4..16
-    double action;     // LPMood manual preview
-    double edge;       // 0 free, 1 left, 2 right
-    double bubbleMode; // LPBubbleMode (0..3)
+    double size;         // 32..144 pt
+    double x;            // 0..1
+    double y;            // 0..1
+    double fps;          // 4..16
+    double action;       // LPMood manual preview
+    double edge;         // 0 free, 1 left, 2 right
+    double bubbleMode;   // LPBubbleMode (0..3)
+    double idleOpacity;  // 0.3..1.0 (faded opacity while idle)
+    double edgeDocking;  // 0 off, 1 on (auto-dock near screen edge)
+    double lockPosition; // 0 off, 1 on (prevent drag)
+    double tapAction;    // LPTapAction (0..3)
+    double suppressed;   // 0 visible, 1 hidden (runtime in-app suppression)
 } LPSettings;
 
 typedef struct {
@@ -176,15 +188,23 @@ FOUNDATION_EXPORT void LPAnimateLayerWithAvatar(CALayer *layer,
 FOUNDATION_EXPORT void LPClearExternalAvatarCache(void);
 
 typedef NS_OPTIONS(uint32_t, LPFieldMask) {
-    LPFieldSize       = 1 << 0,
-    LPFieldHorizontal = 1 << 1,
-    LPFieldVertical   = 1 << 2,
-    LPFieldRate       = 1 << 3,
-    LPFieldAction     = 1 << 4,
-    LPFieldEdge       = 1 << 5,
-    LPFieldBubbleMode = 1 << 6,
-    LPFieldPosition   = LPFieldHorizontal | LPFieldVertical,
-    LPFieldAll        = LPFieldSize | LPFieldPosition | LPFieldRate | LPFieldAction | LPFieldEdge | LPFieldBubbleMode
+    LPFieldSize         = 1 << 0,
+    LPFieldHorizontal   = 1 << 1,
+    LPFieldVertical     = 1 << 2,
+    LPFieldRate         = 1 << 3,
+    LPFieldAction       = 1 << 4,
+    LPFieldEdge         = 1 << 5,
+    LPFieldBubbleMode   = 1 << 6,
+    LPFieldIdleOpacity  = 1 << 7,
+    LPFieldEdgeDocking  = 1 << 8,
+    LPFieldLockPosition = 1 << 9,
+    LPFieldTapAction    = 1 << 10,
+    LPFieldSuppressed   = 1 << 11,
+    LPFieldPosition     = LPFieldHorizontal | LPFieldVertical,
+    LPFieldAll          = LPFieldSize | LPFieldPosition | LPFieldRate | LPFieldAction
+                        | LPFieldEdge | LPFieldBubbleMode | LPFieldIdleOpacity
+                        | LPFieldEdgeDocking | LPFieldLockPosition | LPFieldTapAction
+                        | LPFieldSuppressed
 };
 
 NS_ASSUME_NONNULL_END

@@ -133,13 +133,9 @@ actor TerminalHost {
         }
         session.start(
             onOutput: { data in
-                var payload: [String: JSONValue] = ["base64": .string(data.base64EncodedString())]
-                var stored = payload["base64"]?.stringValue?.utf8.count ?? 0
-                if let text = String(data: data, encoding: .utf8) {
-                    payload["text"] = .string(text)
-                    stored += text.utf8.count
-                }
-                pump.send(.init(kind: "output", payload: .object(payload), bytes: stored))
+                let encoded = data.base64EncodedString()
+                let payload: [String: JSONValue] = ["base64": .string(encoded)]
+                pump.send(.init(kind: "output", payload: .object(payload), bytes: encoded.utf8.count))
             },
             onExit: { status in
                 var payload: [String: JSONValue] = [:]

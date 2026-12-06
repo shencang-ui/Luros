@@ -423,6 +423,15 @@ static NSString *gWindowDiagnostic = @"not started";
     [CATransaction commit];
 }
 
+- (void)setSuppressed:(BOOL)suppressed opacity:(CGFloat)opacity {
+    if (!_window) return;
+    CGFloat targetAlpha = suppressed ? 0.0 : MAX(0.0, MIN(1.0, opacity));
+    if (fabs(_window.alpha - targetAlpha) > 0.005) {
+        _window.alpha = targetAlpha;
+    }
+    _window.userInteractionEnabled = !suppressed;
+}
+
 - (void)celebrate {
     _tapCount++;
     NSUInteger generation = ++_reaction;

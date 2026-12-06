@@ -104,17 +104,34 @@ are rate-limited (60 ops/s/plugin) and object-capped (256 live handles/plugin).
 - `subscribe({ handle, event, keyPath, name, id }, handler)` → subscription id.
   `event`: `tap`, `pan`, `valueChanged`, `kvo`, `notification`, `displayLink`.
 - `unsubscribe(id)`.
-- `invoke({ handle | class, selector, signature, args, hint })` — typed ObjC
-  reflection. `signature`: `v`, `o`, `vo`, `vd`. Wrapped in an ObjC `@catch`.
-  When the result is an object, the response also carries a weak `handle` for
-  it (e.g. `invoke({handle, selector:'layer', signature:'o'})` gives you the
-  view's layer handle to subscribe to).
-- `hook({ class, selector, mode, signature, id }, handler)` → hook id.
-  `mode`: `before`, `after`, `replace`; `signature`: `v`, `o`, `vo`.
-  The class must declare the Objective-C instance method itself and its runtime
-  signature must match. A subclass cannot hook an inherited method through the
-  subclass name. One active hook per (class, selector). `replace` suppresses the
-  original and fires the event (JS cannot return a value synchronously).
+- `controllers({ depth })` → `{ controllers: [...] }` walking every window's
+  `rootViewController` tree (`children` and `presented`). Each node carries weak
+  handles `handle`, `viewHandle`, `navigationItemHandle`, and
+  `navigationControllerHandle`, plus `class`, `title`, and `isViewLoaded`.
+- `menuItems(handle)` → `{ items: [...] }` for a `UIMenu`, `UIBarButtonItem`, or
+  `UIButton` handle, recursively flattening submenus and fulfilling
+  `UIDeferredMenuElement` providers. Each item carries `title`, `subtitle`,
+  `identifier`, `destructive`, `disabled`, `hidden`, and a weak `handle` to the
+  `UIAction` (triggerable via `invoke({ handle, selector: 'performWithSender:target:', args: [null, null] })`).
+- `invoke({ handle | class, selector, args, hint, argHints })` — arbitrary
+  Objective-C reflection via `NSInvocation`, wrapped in an ObjC `@catch`.
+  Supports instance and class selectors of any arity and standard ObjC types
+  (objects, classes, `SEL`, `BOOL`, integers, floats/doubles, `CGRect`/`CGPoint`/
+  `CGSize`/`UIEdgeInsets`/`NSRange`/`CGAffineTransform`, `null` for `nil`/blocks).
+  Pass `{ $handle: id }` anywhere in `args` (including inside arrays such as
+  `setRightBarButtonItems:animated:`) to supply a live object handle; `argHints`
+  gives per-argument codec hints (including `url` and `indexPath`). Bare Swift
+  class names resolve inside the app module automatically. When the result is an
+  object, the response carries a weak `handle` (and `handles` when the result is
+  an array of objects).
+- `hook({ class, selector, mode, signature, classMethod, id }, handler)` → hook id.
+  `mode`: `before`, `after`, `replace`; `signature`: optional (auto-inferred when
+  omitted) — `v`, `o`, `vo`, `vB`, `voB`, `voo`, `oo`. Supports subclass hooking
+  of inherited methods (via `class_addMethod`) and class methods
+  (`classMethod: true`). One active hook per `(class, selector)`. Hook events
+  carry `{ self, class, args }` where `self` is a weak handle to the receiver.
+  `replace` suppresses the original and fires the event (JS cannot return a value
+  synchronously).
 - `unhook(id)`, `restore()`.
 
 View descriptors carry `handle`, `class`, `frame`, `bounds`, `center`, `alpha`,

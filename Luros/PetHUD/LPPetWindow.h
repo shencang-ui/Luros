@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFrame:(CGRect)fixedFrame;
 - (BOOL)placeInFrame:(CGRect)fixedFrame rotation:(CGFloat)rotation;
 - (void)setBadgeText:(nullable NSString *)text urgent:(BOOL)urgent;
+- (void)setSuppressed:(BOOL)suppressed opacity:(CGFloat)opacity;
 - (void)celebrate;
 - (void)cancelDrag;
 - (void)rebindDisplayContext;
