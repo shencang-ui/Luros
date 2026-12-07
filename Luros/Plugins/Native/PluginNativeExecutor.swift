@@ -15,6 +15,9 @@ final class PluginNativeExecutor {
     var onEvent: ((String, String, JSONValue) -> Void)?
     var onLog: ((String, String, String) -> Void)?
     var windows: () -> [UIWindow] = { UIApplication.shared.windows }
+    /// App-provided factory for Swift `UIViewController` subclasses whose Swift
+    /// `init()` is not bridged as ObjC `initWithNibName:bundle:`.
+    var createCustomObject: ((String) -> NSObject?)?
 
     private var nextHandle: Int64 = 1
     private var created: [Int64: NSObject] = [:]
@@ -38,6 +41,7 @@ final class PluginNativeExecutor {
     private var propertyOrder: [PropertyID] = []
     private var injected: [(pluginID: String, view: UIView)] = []
     private var injectedLayers: [(pluginID: String, layer: CALayer)] = []
+    private var retainedMenuActions: [String: [UIKit.UIAction]] = [:]
     private var constraints: [(pluginID: String, handle: Int64, constraint: NSLayoutConstraint)] = []
     private var subscriptions: [ResourceID: Subscription] = [:]
     private var opStamps: [String: [TimeInterval]] = [:]
@@ -121,6 +125,7 @@ final class PluginNativeExecutor {
         injected.removeAll { $0.pluginID == pluginID }
         for entry in injectedLayers where entry.pluginID == pluginID { entry.layer.removeFromSuperlayer() }
         injectedLayers.removeAll { $0.pluginID == pluginID }
+        retainedMenuActions[pluginID] = nil
         for handle in handleOwners.keys.filter({ handleOwners[$0] == pluginID }) { forget(handle, pluginID: pluginID) }
         ownedByPlugin[pluginID] = nil
         opStamps[pluginID] = nil
@@ -135,6 +140,7 @@ final class PluginNativeExecutor {
         injected.removeAll()
         for entry in injectedLayers { entry.layer.removeFromSuperlayer() }
         injectedLayers.removeAll()
+        retainedMenuActions.removeAll()
         for entry in constraints { entry.constraint.isActive = false }
         constraints.removeAll()
         restoreProperties()
@@ -379,18 +385,26 @@ final class PluginNativeExecutor {
     // MARK: Define
 
     private func create(pluginID: String, _ obj: [String: JSONValue]) throws -> JSONValue {
-        guard let className = obj["class"]?.stringValue,
-              let cls = Self.resolveClass(className) as? NSObject.Type
-        else {
+        guard let className = obj["class"]?.stringValue else {
             throw LurosError(.badRequest, "Unknown class")
         }
-        var error: NSString?
-        let object = PluginNativeExceptionGuard.catching({
-            cls.init()
-        }, error: &error)
-        if let error { throw LurosError(.internal, String(error)) }
-        guard let createdObject = object as? NSObject else {
-            throw LurosError(.badRequest, "Class is not instantiable")
+        let shortName = className.split(separator: ".").last.map(String.init) ?? className
+        let createdObject: NSObject
+        if let custom = createCustomObject?(shortName) ?? createCustomObject?(className) {
+            createdObject = custom
+        } else {
+            guard let cls = Self.resolveClass(className) as? NSObject.Type else {
+                throw LurosError(.badRequest, "Unknown class")
+            }
+            var error: NSString?
+            let object = PluginNativeExceptionGuard.catching({
+                cls.init()
+            }, error: &error)
+            if let error { throw LurosError(.internal, String(error)) }
+            guard let objInstance = object as? NSObject else {
+                throw LurosError(.badRequest, "Class is not instantiable")
+            }
+            createdObject = objInstance
         }
         let handle = register(createdObject, pluginID: pluginID)
         guard handle >= 0 else { throw LurosError(.unavailable, "Object quota exceeded") }
@@ -902,10 +916,22 @@ final class PluginNativeExecutor {
             throw LurosError(.badRequest, "Expected UIMenu, UIBarButtonItem or UIButton handle")
         }
         guard let rootMenu else {
+            retainedMenuActions[pluginID] = nil
             return .object(["items": .array([])])
         }
         var flattened: [JSONValue] = []
-        await collectMenuElements(rootMenu.children, pluginID: pluginID, into: &flattened, depth: 0)
+        var collectedActions: [UIKit.UIAction] = []
+        await collectMenuElements(
+            rootMenu.children,
+            pluginID: pluginID,
+            into: &flattened,
+            retained: &collectedActions,
+            depth: 0
+        )
+        // Strongly retain the latest materialized actions (especially from
+        // `UIDeferredMenuElement.uncached`) so their weak handles stay live
+        // for the subsequent `invoke(performWithSender:target:)` call.
+        retainedMenuActions[pluginID] = collectedActions
         return .object(["items": .array(flattened)])
     }
 
@@ -913,11 +939,13 @@ final class PluginNativeExecutor {
         _ elements: [UIMenuElement],
         pluginID: String,
         into out: inout [JSONValue],
+        retained: inout [UIKit.UIAction],
         depth: Int
     ) async {
         guard depth < 8 else { return }
         for element in elements {
             if let action = element as? UIKit.UIAction {
+                retained.append(action)
                 var item: [String: JSONValue] = [
                     "title": .string(action.title),
                     "identifier": .string(action.identifier.rawValue),
@@ -931,10 +959,10 @@ final class PluginNativeExecutor {
                 }
                 out.append(.object(item))
             } else if let submenu = element as? UIMenu {
-                await collectMenuElements(submenu.children, pluginID: pluginID, into: &out, depth: depth + 1)
+                await collectMenuElements(submenu.children, pluginID: pluginID, into: &out, retained: &retained, depth: depth + 1)
             } else if let deferred = element as? UIDeferredMenuElement {
                 let resolved = await fulfillDeferred(deferred)
-                await collectMenuElements(resolved, pluginID: pluginID, into: &out, depth: depth + 1)
+                await collectMenuElements(resolved, pluginID: pluginID, into: &out, retained: &retained, depth: depth + 1)
             }
         }
     }

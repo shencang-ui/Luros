@@ -37,8 +37,8 @@ final class TerminalPageController: UIViewController {
     private weak var sessionsList: TerminalSessionsListController?
     private var surfaceCancellables: Set<AnyCancellable> = []
     private var initialAttachTask: Task<Void, Never>?
-    private var keyboardDebounceTask: Task<Void, Never>?
-    private var keyboardShrinkTask: Task<Void, Never>?
+    private var keyboardSettleTask: Task<Void, Never>?
+    private var pendingKeyboardInset: CGFloat?
     private var keyboardExtraBottomInset: CGFloat = 0
     private var focusRequested = false
     private var isShownOnce = false
@@ -235,6 +235,7 @@ final class TerminalPageController: UIViewController {
     private func applyBackground(_ color: UIColor) {
         view.backgroundColor = color
         terminalHolder.backgroundColor = color
+        terminalView?.applySurfaceBackground(color)
         let navigation = UINavigationBarAppearance()
         navigation.configureWithOpaqueBackground()
         navigation.backgroundColor = color
@@ -434,6 +435,7 @@ final class TerminalPageController: UIViewController {
         let state = host.state
         terminalHolder.addSubview(view)
         view.snp.remakeConstraints { $0.edges.equalToSuperview() }
+        view.applySurfaceBackground(appearance.background)
         view.setSurfaceVisible(true)
         terminalView = view
         terminalState = state
@@ -501,10 +503,9 @@ final class TerminalPageController: UIViewController {
     private func suspendCurrentSurface() {
         initialAttachTask?.cancel()
         initialAttachTask = nil
-        keyboardDebounceTask?.cancel()
-        keyboardDebounceTask = nil
-        keyboardShrinkTask?.cancel()
-        keyboardShrinkTask = nil
+        keyboardSettleTask?.cancel()
+        keyboardSettleTask = nil
+        pendingKeyboardInset = nil
         current?.resize.setDeferred(false)
         current?.suspendSurface()
         terminalView?.setSurfaceVisible(false)
@@ -764,31 +765,61 @@ final class TerminalPageController: UIViewController {
         attachCurrentIfNeeded()
     }
 
-    @objc private func keyboardWillChange(_ notification: Notification) {
+    @objc dynamic private func keyboardWillChange(_ notification: Notification) {
         current?.resize.setDeferred(true)
-        keyboardDebounceTask?.cancel()
-        keyboardDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            guard !Task.isCancelled else { return }
-            self?.current?.resize.setDeferred(false)
+        let target = extraBottomInset(from: notification)
+        if let target {
+            pendingKeyboardInset = target
         }
-        guard let target = extraBottomInset(from: notification) else { return }
-        scheduleKeyboardBottomInset(target)
+        if let target, target < 0.5, keyboardExtraBottomInset >= 0.5 {
+            // Genuine hide vs keyboard switch: on a keyboard switch iOS posts
+            // `keyboardWillShow`/`willChangeFrame` with non-zero height within
+            // 1–2 frames, cancelling this short timer so we never expand to 0.
+            // On a real hide, expanding at ~45ms lets Ghostty resize and redraw
+            // behind the sliding-down keyboard with zero empty gap or pop.
+            scheduleKeyboardSettle(delayNanoseconds: 45_000_000)
+        } else {
+            // Expanding or switching height: never shrink ahead of the rising
+            // keyboard. Wait for `keyboardDid*` (with a 450ms fallback).
+            scheduleKeyboardSettle(delayNanoseconds: 450_000_000)
+        }
     }
 
-    @objc private func keyboardDidChange(_ notification: Notification) {
-        if let target = extraBottomInset(from: notification) {
-            scheduleKeyboardBottomInset(target)
+    @objc dynamic private func keyboardDidChange(_ notification: Notification) {
+        let target = extraBottomInset(from: notification)
+        if let target {
+            pendingKeyboardInset = target
         }
-        // Keep PTY resizes deferred briefly after `did*` so back-to-back
-        // hide/show or height adjustments during a keyboard switch coalesce
-        // into a single SIGWINCH.
-        keyboardDebounceTask?.cancel()
-        keyboardDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 180_000_000)
-            guard !Task.isCancelled else { return }
-            self?.current?.resize.setDeferred(false)
+        if let target, target < 0.5, keyboardExtraBottomInset < 0.5 {
+            keyboardSettleTask?.cancel()
+            keyboardSettleTask = nil
+            pendingKeyboardInset = nil
+            current?.resize.setDeferred(false)
+            return
         }
+        // Coalesce candidate-bar / IME height adjustments during keyboard
+        // switches so the Metal surface and PTY resize at most once.
+        let delay: UInt64 = (target ?? keyboardExtraBottomInset) < 0.5 ? 45_000_000 : 180_000_000
+        scheduleKeyboardSettle(delayNanoseconds: delay)
+    }
+
+    private func scheduleKeyboardSettle(delayNanoseconds: UInt64) {
+        keyboardSettleTask?.cancel()
+        keyboardSettleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            guard !Task.isCancelled, let self else { return }
+            self.keyboardSettleTask = nil
+            self.commitSettledKeyboardInset()
+        }
+    }
+
+    private func commitSettledKeyboardInset() {
+        let target = pendingKeyboardInset ?? keyboardExtraBottomInset
+        pendingKeyboardInset = nil
+        if abs(target - keyboardExtraBottomInset) >= 1.5 {
+            applyKeyboardBottomInset(target)
+        }
+        current?.resize.setDeferred(false)
     }
 
     private func extraBottomInset(from notification: Notification) -> CGFloat? {
@@ -806,33 +837,8 @@ final class TerminalPageController: UIViewController {
         return max(0, overlap - view.safeAreaInsets.bottom)
     }
 
-    /// Applies keyboard inset increases right away so the rising keyboard never
-    /// covers the prompt, and debounces decreases so transient dips during a
-    /// keyboard switch (e.g. third-party keyboard handoff or candidate bar
-    /// toggling) never expand and collapse the terminal surface.
-    private func scheduleKeyboardBottomInset(_ target: CGFloat) {
-        if abs(target - keyboardExtraBottomInset) < 0.5 {
-            keyboardShrinkTask?.cancel()
-            keyboardShrinkTask = nil
-            return
-        }
-        if target > keyboardExtraBottomInset {
-            keyboardShrinkTask?.cancel()
-            keyboardShrinkTask = nil
-            applyKeyboardBottomInset(target)
-            return
-        }
-        keyboardShrinkTask?.cancel()
-        keyboardShrinkTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 180_000_000)
-            guard !Task.isCancelled, let self else { return }
-            self.keyboardShrinkTask = nil
-            self.applyKeyboardBottomInset(target)
-        }
-    }
-
     private func applyKeyboardBottomInset(_ inset: CGFloat) {
-        guard abs(inset - keyboardExtraBottomInset) >= 0.5 else { return }
+        guard abs(inset - keyboardExtraBottomInset) >= 1.5 else { return }
         keyboardExtraBottomInset = inset
         UIView.performWithoutAnimation {
             CATransaction.begin()

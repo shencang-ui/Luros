@@ -16,14 +16,14 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
-    padding: 16px 14px 40px;
+    padding: 14px 14px 44px;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
     background: var(--luros-bg);
     color: var(--luros-fg);
     font-size: 14px;
     line-height: 1.45;
   }
-  h2 { font-size: 13px; font-weight: 600; color: var(--luros-muted); margin: 18px 4px 8px; text-transform: uppercase; letter-spacing: 0.4px; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--luros-muted); margin: 16px 4px 7px; text-transform: uppercase; letter-spacing: 0.4px; }
   .card {
     background: var(--luros-card);
     border: 1px solid var(--luros-border);
@@ -34,7 +34,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 11px 14px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--luros-border);
     gap: 10px;
   }
@@ -42,6 +42,17 @@
   .row-meta { flex: 1; min-width: 0; }
   .row-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row-sub { font-size: 12px; color: var(--luros-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(128,128,128,0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--luros-fg);
+  }
   .btn {
     border: 1px solid var(--luros-border);
     background: var(--luros-card);
@@ -55,10 +66,10 @@
   .btn.primary { background: var(--luros-accent); color: #fff; border-color: transparent; }
   .btn.danger { color: #ff3b30; }
   .btn.sm { padding: 4px 8px; font-size: 12px; }
-  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .actions { display: flex; gap: 5px; flex-shrink: 0; }
   .form { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--luros-muted); }
-  input[type="text"], input[type="number"], select, textarea {
+  input[type="text"], select, textarea {
     width: 100%;
     padding: 8px 10px;
     border: 1px solid var(--luros-border);
@@ -68,52 +79,128 @@
     font-size: 14px;
     font-family: inherit;
   }
+  input[type="range"] { width: 100%; accent-color: var(--luros-accent); }
   textarea { min-height: 84px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
   .bar { display: flex; gap: 8px; flex-wrap: wrap; }
-  .status { font-size: 12px; color: var(--luros-muted); margin-top: 6px; padding: 0 4px; }
+  .status { font-size: 12px; color: var(--luros-muted); margin-top: 8px; padding: 0 4px; }
   .pill {
     display: inline-block;
-    padding: 2px 7px;
+    padding: 1px 6px;
     border-radius: 999px;
     font-size: 11px;
     background: rgba(128,128,128,0.14);
     color: var(--luros-muted);
     margin-right: 4px;
   }
+  .slider-row { padding: 10px 14px; border-bottom: 1px solid var(--luros-border); }
+  .slider-row:last-child { border-bottom: none; }
+  .slider-head { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+  .slider-val { color: var(--luros-muted); font-variant-numeric: tabular-nums; }
+  .preview-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--luros-card);
+    border: 1px solid var(--luros-border);
+    border-radius: 12px;
+  }
+  .preview-title { font-weight: 600; font-size: 15px; opacity: 0.7; }
+  .preview-icons { display: flex; align-items: center; }
+  .preview-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    border-radius: 8px;
+    color: var(--luros-fg);
+  }
+  .symbol-preview-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--luros-bg);
+    border: 1px solid var(--luros-border);
+  }
+  .symbol-badge { font-size: 12px; font-weight: 500; }
+  .symbol-badge.ok { color: #34c759; }
+  .symbol-badge.bad { color: #ff3b30; }
+  .icon-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .icon-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    border-radius: 8px;
+    border: 1px solid var(--luros-border);
+    background: var(--luros-bg);
+    color: var(--luros-fg);
+    cursor: pointer;
+    padding: 0;
+  }
+  .icon-cell.active {
+    border-color: var(--luros-accent);
+    background: rgba(0, 122, 255, 0.14);
+    color: var(--luros-accent);
+  }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
-  <h2 style="margin-top:0">布局设置</h2>
+  <h2 style="margin-top:0">标题栏实时预览</h2>
+  <div class="preview-nav">
+    <div class="preview-title">对话标题</div>
+    <div class="preview-icons" id="previewBar"></div>
+  </div>
+
+  <h2>图标外观与布局</h2>
   <div class="card">
+    <div class="slider-row">
+      <div class="slider-head">
+        <span>图标大小</span>
+        <span class="slider-val" id="iconSizeVal">17 pt</span>
+      </div>
+      <input type="range" id="iconSize" min="12" max="28" step="1" value="17">
+    </div>
+    <div class="slider-row">
+      <div class="slider-head">
+        <span>图标间距</span>
+        <span class="slider-val" id="iconSpacingVal">默认</span>
+      </div>
+      <input type="range" id="iconSpacing" min="-8" max="24" step="1" value="8">
+    </div>
     <div class="row">
       <div class="row-meta">
-        <div class="row-title">标题栏平铺上限</div>
-        <div class="row-sub">超出数量自动折叠进自定义溢出菜单</div>
+        <div class="row-title">平铺上限</div>
+        <div class="row-sub">超出自动折叠进菜单按钮</div>
       </div>
-      <select id="maxVisible" style="width:84px">
+      <select id="maxVisible" style="width:76px">
         <option value="0">0</option>
         <option value="1">1</option>
         <option value="2">2</option>
         <option value="3">3</option>
-        <option value="4">4</option>
-        <option value="5">5</option>
-        <option value="6">6</option>
       </select>
     </div>
     <div class="row">
       <div class="row-meta">
         <div class="row-title">隐藏原生「更多 …」按钮</div>
-        <div class="row-sub">开启后仍可通过本插件触发原菜单子项</div>
       </div>
       <input type="checkbox" id="hideNativeMore" style="width:20px;height:20px">
     </div>
   </div>
 
-  <h2>已配置的标题栏入口</h2>
+  <h2>已配置入口</h2>
   <div class="card" id="itemsList"></div>
 
-  <h2>添加新入口</h2>
+  <h2 id="formHeading">添加新入口</h2>
   <div class="card">
     <div class="form">
       <label>动作分类
@@ -142,20 +229,31 @@
         <input type="text" id="nativeClassInput" placeholder="例如：MemoriesController">
       </label>
 
-      <label id="nativeSelWrap" class="hidden">Selector（留空则直接作为页面 Push 推入）
+      <label id="nativeSelWrap" class="hidden">Selector（留空则直接 Push 页面）
         <input type="text" id="nativeSelInput" placeholder="例如：presentModelSheet">
       </label>
 
       <label>显示名称
-        <input type="text" id="titleInput" placeholder="例如：设置">
+        <input type="text" id="titleInput" placeholder="例如：Git">
       </label>
 
-      <label>SF Symbol 图标名
-        <input type="text" id="symbolInput" placeholder="例如：gearshape / terminal / sparkles">
+      <label>SF Symbol 图标名（支持任意 iOS 系统图标）
+        <input type="text" id="symbolInput" placeholder="例如：arrow.triangle.branch">
       </label>
+
+      <div class="symbol-preview-bar">
+        <div class="row-icon" id="symbolPreviewBox"></div>
+        <div style="flex:1;min-width:0">
+          <div id="symbolPreviewName" style="font-size:13px;font-weight:600;word-break:break-all">gearshape</div>
+          <div id="symbolCheckBadge" class="symbol-badge">点击下方快选或输入任意 SF Symbol 名</div>
+        </div>
+      </div>
+
+      <div class="icon-grid" id="iconGrid"></div>
 
       <div class="bar">
         <button class="btn primary" id="addBtn">添加到标题栏</button>
+        <button class="btn hidden" id="cancelEditBtn">取消编辑</button>
         <button class="btn" id="resetBtn">恢复默认</button>
       </div>
     </div>
@@ -175,6 +273,47 @@
 
 <script>
 (function() {
+  var ICON_PATHS = {
+    'gearshape': '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    'terminal': '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    'arrow.triangle.branch': '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+    'folder': '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+    'cpu': '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="5"/><line x1="15" y1="1" x2="15" y2="5"/><line x1="9" y1="19" x2="9" y2="23"/><line x1="15" y1="19" x2="15" y2="23"/><line x1="1" y1="9" x2="5" y2="9"/><line x1="1" y1="15" x2="5" y2="15"/><line x1="19" y1="9" x2="23" y2="9"/><line x1="19" y1="15" x2="23" y2="15"/>',
+    'sparkles': '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3l.7 2L22 5.7l-2.3.7-.7 2-.7-2L16 5.7l2.3-.7z"/>',
+    'hammer': '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.7 3.7z"/>',
+    'shield': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    'wand.and.stars': '<path d="M15 4V2m0 14v-2M8 9h2m10 0h2m-4.2-4.2L19 3.6M3 21l9-9m2.2 2.2l1.2 1.2"/>',
+    'puzzlepiece.extension': '<path d="M19 13v-2a2 2 0 0 0-2-2h-2V7a2 2 0 1 0-4 0v2H9a2 2 0 0 0-2 2v2H5a2 2 0 1 0 0 4h2v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2a2 2 0 1 0 0-4z"/>',
+    'doc.text': '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/>',
+    'slider.horizontal.3': '<line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/>',
+    'square.and.pencil': '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+    'pencil': '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>',
+    'person.3': '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.2"/><path d="M16 14.5c2.5.4 4.5 2.5 4.5 5.5"/>',
+    'trash': '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/>',
+    'link': '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+    'globe': '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
+    'bolt': '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    'star': '<polygon points="12 2 15 9 22 9.5 16.5 14 18 21 12 17.5 6 21 7.5 14 2 9.5 9 9 12 2"/>',
+    'bell': '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    'info.circle': '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    'paperplane': '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+    'sidebar.left': '<rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/>',
+    'pawprint': '<circle cx="7" cy="9" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="17" cy="9" r="2"/><path d="M12 12c-3 0-5 2.2-5 4.5S9 20 12 20s5-1.2 5-3.5S15 12 12 12z"/>',
+    'brain': '<path d="M9.5 3a3.5 3.5 0 0 0-3.5 3.5c0 .4.1.8.2 1.1A3.5 3.5 0 0 0 4 11a3.5 3.5 0 0 0 1.8 3.1A3.5 3.5 0 0 0 9 19.5h2V3H9.5z"/><path d="M14.5 3a3.5 3.5 0 0 1 3.5 3.5c0 .4-.1.8-.2 1.1A3.5 3.5 0 0 1 20 11a3.5 3.5 0 0 1-1.8 3.1A3.5 3.5 0 0 1 15 19.5h-2V3h1.5z"/>',
+    'internaldrive': '<rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="14" x2="21" y2="14"/><circle cx="17" cy="16.5" r="0.8"/>',
+    'message': '<path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.6L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z"/>',
+    'square.and.arrow.up': '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/>',
+    'ellipsis': '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>'
+  };
+
+  var QUICK_SYMBOLS = [
+    'gearshape', 'terminal', 'arrow.triangle.branch', 'folder', 'cpu', 'sparkles',
+    'hammer', 'shield', 'wand.and.stars', 'puzzlepiece.extension', 'doc.text', 'slider.horizontal.3',
+    'square.and.pencil', 'pencil', 'person.3', 'trash', 'link', 'globe',
+    'bolt', 'star', 'bell', 'info.circle', 'paperplane', 'sidebar.left',
+    'pawprint', 'brain', 'internaldrive', 'message', 'square.and.arrow.up', 'ellipsis'
+  ];
+
   var PRESETS = {
     settings: [
       { target: 'root', title: '设置', symbol: 'gearshape' },
@@ -183,15 +322,15 @@
       { target: 'modelProviders', title: '模型供应商', symbol: 'cpu' },
       { target: 'defaultModels', title: '默认模型', symbol: 'sparkles' },
       { target: 'permissionMode', title: '权限模式', symbol: 'shield' },
-      { target: 'promptInjection', title: '提示词注入', symbol: 'text.quote' },
+      { target: 'promptInjection', title: '提示词注入', symbol: 'doc.text' },
       { target: 'memories', title: '记忆', symbol: 'brain' },
       { target: 'skills', title: '技能', symbol: 'wand.and.stars' },
       { target: 'plugins', title: '插件', symbol: 'puzzlepiece.extension' },
       { target: 'toolchain', title: '工具链', symbol: 'hammer' },
-      { target: 'sdks', title: 'SDK', symbol: 'shippingbox' },
-      { target: 'developmentTools', title: '第三方工具', symbol: 'wrench.and.screwdriver' },
-      { target: 'apps', title: '应用管理', symbol: 'app.badge' },
-      { target: 'templates', title: '项目模板', symbol: 'doc.on.doc' },
+      { target: 'sdks', title: 'SDK', symbol: 'hammer' },
+      { target: 'developmentTools', title: '第三方工具', symbol: 'hammer' },
+      { target: 'apps', title: '应用管理', symbol: 'puzzlepiece.extension' },
+      { target: 'templates', title: '项目模板', symbol: 'doc.text' },
       { target: 'storage', title: '存储空间', symbol: 'internaldrive' },
       { target: 'git', title: 'Git 设置', symbol: 'arrow.triangle.branch' },
       { target: 'weChat', title: '微信 ClawBot', symbol: 'message' },
@@ -216,22 +355,117 @@
     ]
   };
 
-  var config = { maxVisible: 3, hideNativeMore: false, items: [] };
+  var config = { maxVisible: 3, hideNativeMore: false, iconSize: 17, iconSpacing: 8, items: [] };
+  var editingIndex = -1;
+  var checkTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function setStatus(msg) { $('status').textContent = msg || ''; }
 
-  function kindLabel(kind) {
-    return {
-      settings: '设置',
-      moreMenu: '更多菜单',
-      chatAction: '聊天动作',
-      url: 'URL',
-      native: 'ObjC'
-    }[kind] || kind;
+  function renderSVG(symbol, size) {
+    var s = Number(size || 18);
+    var body = ICON_PATHS[symbol];
+    if (!body) {
+      return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="2.2"/></svg>';
+    }
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + body + '</svg>';
   }
 
-  function renderPresetOptions() {
+  function escapeHTML(s) {
+    return String(s || '').replace(/[&<>"']/g, function(c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function kindLabel(kind) {
+    return { settings: '设置', moreMenu: '更多菜单', chatAction: '聊天动作', url: 'URL', native: 'ObjC' }[kind] || kind;
+  }
+
+  function renderIconGrid() {
+    var current = ($('symbolInput').value || '').trim();
+    var grid = $('iconGrid');
+    grid.innerHTML = '';
+    QUICK_SYMBOLS.forEach(function(sym) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon-cell' + (sym === current ? ' active' : '');
+      btn.title = sym;
+      btn.innerHTML = renderSVG(sym, 18);
+      btn.onclick = function() {
+        $('symbolInput').value = sym;
+        updateSymbolPreview(sym);
+      };
+      grid.appendChild(btn);
+    });
+  }
+
+  function updateSymbolPreview(sym) {
+    var name = String(sym || '').trim();
+    $('symbolPreviewBox').innerHTML = renderSVG(name, 20);
+    $('symbolPreviewName').textContent = name || '(未填写)';
+    renderIconGrid();
+    var badge = $('symbolCheckBadge');
+    if (!name) {
+      badge.className = 'symbol-badge';
+      badge.textContent = '请输入 SF Symbol 名称';
+      return;
+    }
+    if (checkTimer) clearTimeout(checkTimer);
+    badge.className = 'symbol-badge';
+    badge.textContent = '校验系统图标…';
+    checkTimer = setTimeout(function() {
+      if (!window.luros || !window.luros.invoke) return;
+      window.luros.invoke('checkSymbol', { symbol: name }).then(function(res) {
+        if (($('symbolInput').value || '').trim() !== name) return;
+        if (res && res.valid === true) {
+          badge.className = 'symbol-badge ok';
+          badge.textContent = '✓ 当前 iOS 系统支持此图标' + (ICON_PATHS[name] ? '' : '（标题栏将渲染原生 SF Symbol）');
+        } else if (res && res.valid === false) {
+          badge.className = 'symbol-badge bad';
+          badge.textContent = '✗ 当前 iOS 未找到该 SF Symbol 名称';
+        } else {
+          badge.className = 'symbol-badge';
+          badge.textContent = '需授予 Native 权限后生效任意 SF Symbol';
+        }
+      }, function() {});
+    }, 180);
+  }
+
+  function renderNavPreview() {
+    var bar = $('previewBar');
+    bar.innerHTML = '';
+    var hasOverflow = config.items.length > config.maxVisible;
+    var directLimit = hasOverflow ? Math.min(config.maxVisible, 2) : Math.min(config.maxVisible, 3);
+    var visible = config.items.slice(0, directLimit);
+    var slotWidth = config.iconSpacing === 0
+      ? Math.max(28, config.iconSize + 14)
+      : Math.max(22, config.iconSize + 14 + config.iconSpacing);
+
+    visible.forEach(function(item) {
+      var el = document.createElement('div');
+      el.className = 'preview-chip';
+      el.style.width = slotWidth + 'px';
+      el.innerHTML = renderSVG(item.symbol, config.iconSize);
+      bar.appendChild(el);
+    });
+    if (config.items.length > directLimit) {
+      var ov = document.createElement('div');
+      ov.className = 'preview-chip';
+      ov.style.width = slotWidth + 'px';
+      ov.innerHTML = renderSVG('slider.horizontal.3', config.iconSize);
+      bar.appendChild(ov);
+    }
+    if (!config.hideNativeMore) {
+      var more = document.createElement('div');
+      more.className = 'preview-chip';
+      more.style.width = '32px';
+      more.style.opacity = '0.6';
+      more.innerHTML = renderSVG('ellipsis', 18);
+      bar.appendChild(more);
+    }
+  }
+
+  function renderPresetOptions(keepInputs) {
     var kind = $('kind').value;
     var list = PRESETS[kind];
     $('presetWrap').classList.toggle('hidden', !list);
@@ -248,7 +482,7 @@
         opt.textContent = list[i].title + ' (' + list[i].target + ')';
         sel.appendChild(opt);
       }
-      applyPresetSelection();
+      if (!keepInputs) applyPresetSelection();
     } else {
       $('promptWrap').classList.add('hidden');
     }
@@ -262,14 +496,53 @@
     if (found) {
       $('titleInput').value = found.title;
       $('symbolInput').value = found.symbol;
+      updateSymbolPreview(found.symbol);
     }
     $('promptWrap').classList.toggle('hidden', !(kind === 'chatAction' && target === 'sendPrompt'));
   }
 
+  function startEdit(idx) {
+    var item = config.items[idx];
+    if (!item) return;
+    editingIndex = idx;
+    $('formHeading').textContent = '编辑入口：' + item.title;
+    $('addBtn').textContent = '保存修改';
+    $('cancelEditBtn').classList.remove('hidden');
+
+    $('kind').value = item.kind || 'settings';
+    renderPresetOptions(true);
+    if (PRESETS[item.kind]) {
+      $('preset').value = item.target || '';
+      $('promptWrap').classList.toggle('hidden', !(item.kind === 'chatAction' && item.target === 'sendPrompt'));
+      $('promptInput').value = item.prompt || '';
+    } else if (item.kind === 'url') {
+      $('urlInput').value = item.url || item.target || '';
+    } else if (item.kind === 'native') {
+      $('nativeClassInput').value = item.className || item.target || '';
+      $('nativeSelInput').value = item.selector || '';
+    }
+    $('titleInput').value = item.title || '';
+    $('symbolInput').value = item.symbol || '';
+    updateSymbolPreview(item.symbol || '');
+    $('formHeading').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  function cancelEdit() {
+    editingIndex = -1;
+    $('formHeading').textContent = '添加新入口';
+    $('addBtn').textContent = '添加到标题栏';
+    $('cancelEditBtn').classList.add('hidden');
+  }
+
   function renderList() {
+    $('iconSize').value = String(config.iconSize);
+    $('iconSizeVal').textContent = config.iconSize + ' pt';
+    $('iconSpacing').value = String(config.iconSpacing);
+    $('iconSpacingVal').textContent = config.iconSpacing + ' pt';
     $('maxVisible').value = String(config.maxVisible);
     $('hideNativeMore').checked = Boolean(config.hideNativeMore);
     $('jsonBox').value = JSON.stringify(config, null, 2);
+    renderNavPreview();
 
     var wrap = $('itemsList');
     wrap.innerHTML = '';
@@ -280,44 +553,36 @@
       wrap.appendChild(empty);
       return;
     }
+    var hasOverflow = config.items.length > config.maxVisible;
+    var directLimit = hasOverflow ? Math.min(config.maxVisible, 2) : Math.min(config.maxVisible, 3);
+
     config.items.forEach(function(item, idx) {
       var row = document.createElement('div');
       row.className = 'row';
-      var badge = idx < config.maxVisible ? '平铺' : '折叠';
+      var badge = idx < directLimit ? '平铺' : '折叠';
       row.innerHTML =
+        '<div class="row-icon">' + renderSVG(item.symbol, 18) + '</div>' +
         '<div class="row-meta">' +
           '<div class="row-title">' + escapeHTML(item.title) + '</div>' +
           '<div class="row-sub"><span class="pill">' + badge + '</span><span class="pill">' +
-            escapeHTML(kindLabel(item.kind)) + '</span>' + escapeHTML(item.symbol || '') + ' · ' +
-            escapeHTML(item.target || item.className || item.url || '') +
+            escapeHTML(kindLabel(item.kind)) + '</span>' + escapeHTML(item.symbol || '') +
           '</div>' +
         '</div>' +
         '<div class="actions">' +
           '<button class="btn sm" data-act="up">↑</button>' +
           '<button class="btn sm" data-act="down">↓</button>' +
-          '<button class="btn sm" data-act="test">试</button>' +
+          '<button class="btn sm" data-act="edit">改</button>' +
           '<button class="btn sm danger" data-act="del">删</button>' +
         '</div>';
       row.querySelector('[data-act="up"]').onclick = function() { moveItem(idx, -1); };
       row.querySelector('[data-act="down"]').onclick = function() { moveItem(idx, 1); };
-      row.querySelector('[data-act="test"]').onclick = function() {
-        window.luros.invoke('runItem', item).then(function() {
-          setStatus('已触发：' + item.title);
-        }, function(err) {
-          setStatus('触发失败：' + (err && err.message ? err.message : String(err)));
-        });
-      };
+      row.querySelector('[data-act="edit"]').onclick = function() { startEdit(idx); };
       row.querySelector('[data-act="del"]').onclick = function() {
         config.items.splice(idx, 1);
+        if (editingIndex === idx) cancelEdit();
         persist('已删除入口');
       };
       wrap.appendChild(row);
-    });
-  }
-
-  function escapeHTML(s) {
-    return String(s || '').replace(/[&<>"']/g, function(c) {
-      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
     });
   }
 
@@ -330,19 +595,39 @@
     persist('已调整顺序');
   }
 
-  function persist(msg) {
+  var saveTimer = null;
+  function persist(msg, debounce) {
     renderList();
-    window.luros.invoke('saveConfig', config).then(function(res) {
-      if (res && res.config) config = res.config;
-      renderList();
-      setStatus(msg || '已保存并应用到标题栏');
-    }, function(err) {
-      setStatus('保存失败：' + (err && err.message ? err.message : String(err)));
-    });
+    var run = function() {
+      if (!window.luros || !window.luros.invoke) return;
+      window.luros.invoke('saveConfig', config).then(function(res) {
+        if (res && res.config) config = res.config;
+        renderList();
+        setStatus(msg || '已保存并应用到标题栏');
+      }, function(err) {
+        setStatus('保存失败：' + (err && err.message ? err.message : String(err)));
+      });
+    };
+    if (saveTimer) clearTimeout(saveTimer);
+    if (debounce) {
+      saveTimer = setTimeout(run, 160);
+    } else {
+      run();
+    }
   }
 
-  $('kind').onchange = renderPresetOptions;
+  $('kind').onchange = function() { renderPresetOptions(false); };
   $('preset').onchange = applyPresetSelection;
+  $('symbolInput').oninput = function() { updateSymbolPreview($('symbolInput').value); };
+
+  $('iconSize').oninput = function() {
+    config.iconSize = Number($('iconSize').value);
+    persist('已更新图标大小：' + config.iconSize + ' pt', true);
+  };
+  $('iconSpacing').oninput = function() {
+    config.iconSpacing = Number($('iconSpacing').value);
+    persist('已更新图标间距', true);
+  };
   $('maxVisible').onchange = function() {
     config.maxVisible = Number($('maxVisible').value);
     persist('已更新平铺上限');
@@ -355,7 +640,7 @@
   $('addBtn').onclick = function() {
     var kind = $('kind').value;
     var item = {
-      id: 'item-' + Date.now(),
+      id: editingIndex >= 0 ? config.items[editingIndex].id : ('item-' + Date.now()),
       kind: kind,
       title: ($('titleInput').value || '').trim() || '快捷入口',
       symbol: ($('symbolInput').value || '').trim() || 'sparkles',
@@ -375,11 +660,20 @@
       item.push = !item.selector;
       item.target = item.className;
     }
-    config.items.push(item);
-    persist('已添加：' + item.title);
+    if (editingIndex >= 0) {
+      config.items[editingIndex] = item;
+      cancelEdit();
+      persist('已更新：' + item.title);
+    } else {
+      config.items.push(item);
+      persist('已添加：' + item.title);
+    }
   };
 
+  $('cancelEditBtn').onclick = cancelEdit;
+
   $('resetBtn').onclick = function() {
+    cancelEdit();
     window.luros.invoke('resetDefault').then(function(res) {
       if (res && res.config) config = res.config;
       renderList();
@@ -394,21 +688,21 @@
 
   $('importBtn').onclick = function() {
     try {
-      var parsed = JSON.parse($('jsonBox').value);
-      config = parsed;
+      config = JSON.parse($('jsonBox').value);
+      cancelEdit();
       persist('已导入 JSON 并应用');
     } catch (e) {
       setStatus('JSON 解析失败：' + e.message);
     }
   };
 
-  renderPresetOptions();
+  renderPresetOptions(false);
   if (window.luros && window.luros.invoke) {
     window.luros.invoke('getConfig').then(function(res) {
       if (res && res.config) config = res.config;
       renderList();
       if (res && !res.granted) {
-        setStatus('提示：请在「设置 ▸ 插件」中为本插件授予 Native 权限。');
+        setStatus('提示：请在「设置 ▸ 插件」授予 Native 权限以启用任意 SF Symbol 与样式调节。');
       }
     }, function(err) {
       setStatus('读取配置失败：' + (err && err.message ? err.message : String(err)));

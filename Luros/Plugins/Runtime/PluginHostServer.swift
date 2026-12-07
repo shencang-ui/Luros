@@ -162,6 +162,10 @@ final class PluginHostServer: @unchecked Sendable {
             if let ack = try? JSONEncoder().encode(PluginRPCResponse(id: req.id, result: .object(["ok": .bool(true)]))) {
                 Self.writeFrame(fd: fd, payload: ack)
             }
+            let engine = self.engine
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.35) {
+                engine.reloadNativePlugins()
+            }
             return
         }
         defer { close(fd) }

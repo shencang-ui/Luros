@@ -899,6 +899,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
     public var progress: Double?
     public var symbol: String?
     public var color: String?
+    public var iconSize: Double?
+    public var spacing: Double?
     public var order: Int
 
     public init(
@@ -912,6 +914,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
         progress: Double? = nil,
         symbol: String? = nil,
         color: String? = nil,
+        iconSize: Double? = nil,
+        spacing: Double? = nil,
         order: Int = 0
     ) {
         self.pluginID = pluginID
@@ -924,6 +928,8 @@ public struct PluginNavBarItem: Codable, Sendable, Hashable {
         self.progress = progress
         self.symbol = symbol
         self.color = color
+        self.iconSize = iconSize
+        self.spacing = spacing
         self.order = order
     }
 }

@@ -52,6 +52,37 @@ final class PluginGlobalUIEngine {
         started = true
         UIViewController.installPluginGlobalLifecycleHooks()
         PluginAppExecutorClient.shared.start()
+        PluginNativeExecutor.shared.onEvent = { pluginID, subID, payload in
+            if PluginAppExecutorClient.shared.isConnected {
+                PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subID, payload: payload)
+            } else {
+                PluginRuntimeEngine.shared.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload)
+            }
+        }
+        PluginNativeExecutor.shared.createCustomObject = { name in
+            switch name {
+            case "SettingsViewController": return SettingsViewController()
+            case "ChatPreferencesController": return ChatPreferencesController()
+            case "DesktopPetController": return DesktopPetController()
+            case "ModelProvidersController": return ModelProvidersController()
+            case "DefaultModelsController": return DefaultModelsController()
+            case "PermissionModeController": return PermissionModeController()
+            case "PromptInjectionController": return PromptInjectionController()
+            case "MemoriesController": return MemoriesController()
+            case "SkillsController": return SkillsController()
+            case "PluginsController": return PluginsController()
+            case "ToolchainController": return ToolchainController()
+            case "SDKListController": return SDKListController()
+            case "DevelopmentToolController": return DevelopmentToolController()
+            case "AppsController": return AppsController()
+            case "TemplatesController": return TemplatesController()
+            case "StorageController": return StorageController()
+            case "ChannelController": return ChannelController()
+            case "GitSettingsController": return GitSettingsController()
+            case "AboutViewController": return AboutViewController()
+            default: return nil
+            }
+        }
         PluginStore.shared.onNativeRestore = { pluginID in
             Task { @MainActor in
                 if let pluginID {
@@ -85,6 +116,15 @@ final class PluginGlobalUIEngine {
             self?.reapplyAll()
             self?.scheduleTreeExport(force: true)
         }
+    }
+
+    func handleViewWillAppear(_ controller: UIViewController) {
+        guard Self.isAppScreen(controller) else { return }
+        trackedControllers.add(controller)
+        let snapshot = PluginUISlotManager.shared.snapshot
+        let screen = Self.screenName(for: controller)
+        applyNavBarItems(snapshot.navbarItems, screen: screen, to: controller)
+        applyUniversalNavMenus(snapshot.menuMutations, screen: screen, to: controller)
     }
 
     func handleViewDidAppear(_ controller: UIViewController) {
@@ -230,30 +270,33 @@ final class PluginGlobalUIEngine {
     ) {
         let navItem = controller.navigationItem
 
-        // Strip previously injected bar button items first (lossless restoration).
-        let baseRight = (navItem.rightBarButtonItems ?? []).filter { !($0 is PluginInjectedBarButtonItem) }
-        let baseLeft = (navItem.leftBarButtonItems ?? []).filter { !($0 is PluginInjectedBarButtonItem) }
+        let currentRight = navItem.rightBarButtonItems ?? []
+        let currentLeft = navItem.leftBarButtonItems ?? []
+        let baseRight = currentRight.filter { !($0 is PluginInjectedBarButtonItem) }
+        let baseLeft = currentLeft.filter { !($0 is PluginInjectedBarButtonItem) }
+        let existingRightSpecs = currentRight.compactMap { ($0 as? PluginInjectedBarButtonItem)?.pluginNavItem }
+        let existingLeftSpecs = currentLeft.compactMap { ($0 as? PluginInjectedBarButtonItem)?.pluginNavItem }
 
         let matching = allItems.filter { Self.screenMatches(pattern: $0.screen, screen: screen) }
-        let rightAdds = matching.filter { $0.position.lowercased() != "left" }.prefix(3)
-        let leftAdds = matching.filter { $0.position.lowercased() == "left" }.prefix(2)
+        let rightAdds = Array(matching.filter { $0.position.lowercased() != "left" }.prefix(3))
+        let leftAdds = Array(matching.filter { $0.position.lowercased() == "left" }.prefix(2))
 
-        if rightAdds.isEmpty {
-            if (navItem.rightBarButtonItems?.count ?? 0) != baseRight.count {
+        if existingRightSpecs != rightAdds || (rightAdds.isEmpty && currentRight.count != baseRight.count) {
+            if rightAdds.isEmpty {
                 navItem.rightBarButtonItems = baseRight.isEmpty ? nil : baseRight
+            } else {
+                let injected = rightAdds.map { makeBarButtonItem(for: $0, screen: screen, presenter: controller) }
+                navItem.rightBarButtonItems = baseRight + injected
             }
-        } else {
-            let injected = rightAdds.map { makeBarButtonItem(for: $0, screen: screen, presenter: controller) }
-            navItem.rightBarButtonItems = baseRight + injected
         }
 
-        if leftAdds.isEmpty {
-            if (navItem.leftBarButtonItems?.count ?? 0) != baseLeft.count {
+        if existingLeftSpecs != leftAdds || (leftAdds.isEmpty && currentLeft.count != baseLeft.count) {
+            if leftAdds.isEmpty {
                 navItem.leftBarButtonItems = baseLeft.isEmpty ? nil : baseLeft
+            } else {
+                let injected = leftAdds.map { makeBarButtonItem(for: $0, screen: screen, presenter: controller) }
+                navItem.leftBarButtonItems = baseLeft + injected
             }
-        } else {
-            let injected = leftAdds.map { makeBarButtonItem(for: $0, screen: screen, presenter: controller) }
-            navItem.leftBarButtonItems = baseLeft + injected
         }
     }
 
@@ -292,12 +335,22 @@ final class PluginGlobalUIEngine {
                     )
                 }
             }
-            return PluginInjectedBarButtonItem(customView: button)
+            let barItem = PluginInjectedBarButtonItem(customView: button)
+            barItem.pluginNavItem = item
+            return barItem
         }
+
+        let hasCustomStyle = item.iconSize != nil || item.spacing != nil
+        let clampedSize = CGFloat(min(max(item.iconSize ?? 17.0, 10.0), 32.0))
+        let clampedSpacing = CGFloat(min(max(item.spacing ?? 8.0, -8.0), 24.0))
+        let symConfig: UIImage.SymbolConfiguration? = item.iconSize != nil
+            ? UIImage.SymbolConfiguration(pointSize: clampedSize, weight: .regular)
+            : nil
+        let iconImage = item.kind == "text" ? nil : PluginSafeSymbol.image(named: item.symbol, configuration: symConfig)
 
         let action = UIKit.UIAction(
             title: item.kind == "text" ? (item.text ?? item.title) : "",
-            image: item.kind == "text" ? nil : PluginSafeSymbol.image(named: item.symbol)
+            image: iconImage
         ) { [weak presenter] _ in
             Task { @MainActor in
                 await PluginUISlotManager.shared.performSlotAction(
@@ -309,7 +362,43 @@ final class PluginGlobalUIEngine {
                 )
             }
         }
+
+        if hasCustomStyle {
+            var config = UIButton.Configuration.plain()
+            config.image = iconImage
+            config.title = item.kind == "text" ? (item.text ?? item.title) : nil
+            if let symConfig {
+                config.preferredSymbolConfigurationForImage = symConfig
+            }
+            config.contentInsets = .zero
+            if let color = item.color {
+                config.baseForegroundColor = PluginSlotColor.resolve(color)
+            }
+            let button = UIButton(configuration: config, primaryAction: action)
+            button.accessibilityLabel = item.title
+            button.translatesAutoresizingMaskIntoConstraints = false
+            let height = max(32.0, clampedSize + 12.0)
+            if item.kind != "text" {
+                let width = max(clampedSize + 4.0, clampedSize + 12.0 + clampedSpacing)
+                button.frame = CGRect(origin: .zero, size: CGSize(width: width, height: height))
+                NSLayoutConstraint.activate([
+                    button.widthAnchor.constraint(equalToConstant: width),
+                    button.heightAnchor.constraint(equalToConstant: height),
+                ])
+            } else {
+                button.sizeToFit()
+                NSLayoutConstraint.activate([
+                    button.heightAnchor.constraint(equalToConstant: height),
+                ])
+            }
+            let barItem = PluginInjectedBarButtonItem(customView: button)
+            barItem.pluginNavItem = item
+            barItem.accessibilityLabel = item.title
+            return barItem
+        }
+
         let barItem = PluginInjectedBarButtonItem(primaryAction: action)
+        barItem.pluginNavItem = item
         barItem.accessibilityLabel = item.title
         if let color = item.color {
             barItem.tintColor = PluginSlotColor.resolve(color)
@@ -799,10 +888,23 @@ private extension UIViewController {
     static func installPluginGlobalLifecycleHooks() {
         guard !didInstallPluginGlobalHooks else { return }
         didInstallPluginGlobalHooks = true
-        guard let original = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.viewDidAppear(_:))),
-              let swizzled = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.luros_plugin_viewDidAppear(_:)))
-        else { return }
-        method_exchangeImplementations(original, swizzled)
+        if let originalWill = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.viewWillAppear(_:))),
+           let swizzledWill = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.luros_plugin_viewWillAppear(_:)))
+        {
+            method_exchangeImplementations(originalWill, swizzledWill)
+        }
+        if let originalDid = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.viewDidAppear(_:))),
+           let swizzledDid = class_getInstanceMethod(UIViewController.self, #selector(UIViewController.luros_plugin_viewDidAppear(_:)))
+        {
+            method_exchangeImplementations(originalDid, swizzledDid)
+        }
+    }
+
+    @objc func luros_plugin_viewWillAppear(_ animated: Bool) {
+        luros_plugin_viewWillAppear(animated)
+        MainActor.assumeIsolated {
+            PluginGlobalUIEngine.shared.handleViewWillAppear(self)
+        }
     }
 
     @objc func luros_plugin_viewDidAppear(_ animated: Bool) {
@@ -817,7 +919,9 @@ private extension UIViewController {
 
 private protocol PluginInjectedMarker {}
 
-private final class PluginInjectedBarButtonItem: UIBarButtonItem {}
+private final class PluginInjectedBarButtonItem: UIBarButtonItem {
+    var pluginNavItem: PluginNavBarItem?
+}
 
 private final class PluginInjectedControlWrapper: UIView, PluginInjectedMarker {
     private let button: PluginComposerSlotButton

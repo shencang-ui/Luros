@@ -7,7 +7,7 @@ import Foundation
 /// base64 `output` bytes — never the socket's live bytes, so a replayed event
 /// and a live one can never arrive in the wrong order — and learns from the
 /// rest only what the page draws. Nothing here touches a view or the wire.
-enum TerminalWireAction: Equatable {
+enum TerminalWireAction: Equatable, Sendable {
     /// The shell is up: `cwd` as the host started it and the shell's path.
     case started(directory: String?, shell: String?)
     /// Bytes the shell wrote, in the order the host numbered them.

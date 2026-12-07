@@ -10,7 +10,6 @@ import LurosProtocol
 final class PluginNativeBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var fd: Int32 = -1
-    private var reading = false
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
 
     /// (pluginID, subscriptionOrHookID, payload) from the app executor.
@@ -23,19 +22,30 @@ final class PluginNativeBridge: @unchecked Sendable {
 
     @objc dynamic func attach(fd: Int32) {
         lock.lock()
+        let previous = self.fd
         self.fd = fd
-        let start = !reading
-        reading = true
+        let waiters = previous >= 0 ? pending : [:]
+        if previous >= 0 { pending.removeAll() }
         lock.unlock()
-        guard start else { return }
-        Thread.detachNewThread { [weak self] in self?.readLoop() }
+        if previous >= 0, previous != fd { close(previous) }
+        for (_, continuation) in waiters {
+            continuation.resume(throwing: LurosError(.unavailable, "App executor reconnected"))
+        }
+        Thread.detachNewThread { [weak self] in self?.readLoop(for: fd) }
     }
 
     @objc dynamic func detach() {
+        detach(expectedFD: nil)
+    }
+
+    private func detach(expectedFD: Int32?) {
         lock.lock()
+        if let expectedFD, fd != expectedFD {
+            lock.unlock()
+            return
+        }
         let old = fd
         fd = -1
-        reading = false
         let waiters = pending
         pending.removeAll()
         lock.unlock()
@@ -79,14 +89,14 @@ final class PluginNativeBridge: @unchecked Sendable {
         return PluginHostServer.writeFrame(fd: fd, payload: data)
     }
 
-    private func readLoop() {
+    private func readLoop(for target: Int32) {
         while true {
             lock.lock()
-            let target = fd
+            let stillCurrent = (fd == target)
             lock.unlock()
-            guard target >= 0 else { return }
+            guard stillCurrent else { return }
             guard let data = PluginHostServer.readFrame(fd: target) else {
-                detach()
+                detach(expectedFD: target)
                 return
             }
             guard let json = try? JSONDecoder().decode(JSONValue.self, from: data),

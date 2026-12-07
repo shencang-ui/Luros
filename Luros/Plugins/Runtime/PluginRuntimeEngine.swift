@@ -77,12 +77,14 @@ final class PluginRuntimeEngine: @unchecked Sendable {
         }
         syncWithDisk()
         Task { @MainActor in
-            PluginNativeExecutor.shared.onEvent = { [weak self] pluginID, subID, payload in
-                guard let self else { return }
-                if self.isStandaloneHost {
-                    self.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload)
-                } else {
-                    PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subID, payload: payload)
+            if PluginNativeExecutor.shared.onEvent == nil {
+                PluginNativeExecutor.shared.onEvent = { [weak self] pluginID, subID, payload in
+                    guard let self else { return }
+                    if PluginAppExecutorClient.shared.isConnected {
+                        PluginAppExecutorClient.shared.pushEvent(pluginID: pluginID, subID: subID, payload: payload)
+                    } else {
+                        self.notifyNativeEvent(pluginID: pluginID, subID: subID, payload: payload)
+                    }
                 }
             }
             PluginNativeExecutor.shared.onLog = { [weak self] pluginID, level, message in
@@ -157,6 +159,45 @@ final class PluginRuntimeEngine: @unchecked Sendable {
             let ctx = makeContext(for: record)
             contexts[record.manifest.id] = ctx
             newContexts.append(ctx)
+        }
+        started = true
+        lock.unlock()
+
+        for old in oldContexts { old.deactivate() }
+        for fresh in newContexts { fresh.activate() }
+
+        publishPetBridgeSnapshot()
+        publishUISlotsSnapshot()
+        notify_post(PluginPaths.changedNotification)
+    }
+
+    /// Re-activates enabled plugins that declare and have been granted the
+    /// `native` capability whenever a fresh app executor attaches (for example
+    /// after an app restart while `Luros --plugin-host` kept running), so
+    /// native hooks, subscriptions, and layers attach automatically.
+    @objc dynamic func reloadNativePlugins() {
+        let state = store.readState()
+        guard state.nativeMasterOn else { return }
+        let installed = store.installedPlugins()
+        let nativeRecords = installed.filter { record in
+            record.enabled
+                && (record.manifest.capabilities?.contains("native") == true)
+                && (state.entry(for: record.manifest.id)?.nativeGranted == true)
+        }
+        guard !nativeRecords.isEmpty else { return }
+
+        var oldContexts: [PluginJSContext] = []
+        var newContexts: [PluginJSContext] = []
+
+        lock.lock()
+        for record in nativeRecords {
+            let id = record.manifest.id
+            if let existing = contexts.removeValue(forKey: id) {
+                oldContexts.append(existing)
+            }
+            let fresh = makeContext(for: record)
+            contexts[id] = fresh
+            newContexts.append(fresh)
         }
         started = true
         lock.unlock()

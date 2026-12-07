@@ -2,11 +2,11 @@
 
 Luros plugins run JavaScript in an isolated mobile host (`Luros --plugin-host`,
 or in-process when `lurosd` is absent). The declarative surface (`ctx.ui.*`,
-`ctx.tools`, `ctx.hooks`) is unchanged. The **native capability** adds a
-bidirectional channel into the app so a plugin can inspect and modify the real
-UIKit view tree, define views/layers/animations, subscribe to events, and hook
-Objective-C methods — with per-plugin grant, a global kill switch, and full
-restore on revoke.
+`ctx.tools`, `ctx.hooks`) is documented in [Plugins.md](Plugins.md). The
+**native capability** adds a bidirectional channel into the app so a plugin can
+inspect and modify the real UIKit view tree, define views/layers/animations,
+subscribe to events, and hook Objective-C methods — with per-plugin grant, a
+global kill switch, and full restore on revoke.
 
 ## Enabling
 
@@ -34,9 +34,17 @@ The existing length-prefixed JSON-RPC Unix socket is upgraded to a persistent
 bidirectional connection: the app sends `registerAppExecutor` and keeps the fd;
 the host sends `native.exec` / `native.requestGrant` requests down it and the
 app answers with response frames; the app pushes `native.event` frames up it
-for executor callbacks. In the in-process fallback the same contract is
-dispatched directly to the executor on the main actor. Ops time out (10 s) and
-are rate-limited (60 ops/s/plugin) and object-capped (256 live handles/plugin).
+for executor callbacks (`subscribe` and `hook`). Outbound app frames (`reply`
+and `native.event`) are write-serialized, and event pushes run off the main
+actor on a dedicated serial queue so UIKit hooks never block on socket I/O.
+When a new app process connects via `registerAppExecutor`, the host
+automatically re-activates enabled plugins whose `"native"` grant is active so
+hooks, observers, and injected layers attach to the fresh UIKit process without
+a manual reload. In the in-process fallback the same contract dispatches
+directly between `PluginNativeExecutor` and `PluginRuntimeEngine` on the main
+actor. Ops time out (10 s) and are rate-limited (60 ops/s/plugin) and
+object-capped (256 live owned handles/plugin; weak queried handles do not
+consume the owned quota).
 
 ## API (all return Promises)
 
@@ -63,10 +71,14 @@ are rate-limited (60 ops/s/plugin) and object-capped (256 live handles/plugin).
   `CAShapeLayer` `fillColor`, `strokeColor`, `path` (`{ empty, elements, bounds }`),
   `lineWidth`, `strokeStart`, `strokeEnd`, `fillRule`, `lineCap`, `lineJoin`.
   `CAGradientLayer`, `CATextLayer` and `CAEmitterLayer` add their own fields.
-- `create({ class, interactive })` → `{ handle }`. Any `UIView`/`CALayer`
-  subclass instantiable by name. A view defaults to `interactive: true`; a
-  transparent host view laid over existing content intercepts touches unless
-  you pass `interactive: false`. A `CALayer` never does.
+- `create({ class, interactive })` → `{ handle }`. Any `UIView`/`CALayer` or
+  `NSObject` subclass instantiable by name, plus app-registered Swift
+  `UIViewController` subclasses (such as `SettingsViewController` and its
+  sub-pages) constructed through the app factory. A view defaults to
+  `interactive: true`; a transparent host view laid over existing content
+  intercepts touches unless you pass `interactive: false`. A `CALayer` never
+  does. Owned handles created via `create` should be released with `release`
+  (or `remove(handle, true)` for view/layer subtrees) when no longer needed.
 - `set(handle, key, value, hint)` → `{ ok, applied, value? }`. `hint` selects
   the codec: `color`, `font`, `point`, `size`, `rect`, `transform`, `insets`,
   `path`; without one it is inferred from the key (`fillColor` → color, `path`
@@ -113,6 +125,9 @@ are rate-limited (60 ops/s/plugin) and object-capped (256 live handles/plugin).
   `UIDeferredMenuElement` providers. Each item carries `title`, `subtitle`,
   `identifier`, `destructive`, `disabled`, `hidden`, and a weak `handle` to the
   `UIAction` (triggerable via `invoke({ handle, selector: 'performWithSender:target:', args: [null, null] })`).
+  The executor retains the latest batch of materialized `UIAction` objects per
+  plugin until the next `menuItems` call or `restore`, so actions produced by
+  uncached deferred menu elements remain live for the subsequent `invoke`.
 - `invoke({ handle | class, selector, args, hint, argHints })` — arbitrary
   Objective-C reflection via `NSInvocation`, wrapped in an ObjC `@catch`.
   Supports instance and class selectors of any arity and standard ObjC types
@@ -123,7 +138,10 @@ are rate-limited (60 ops/s/plugin) and object-capped (256 live handles/plugin).
   gives per-argument codec hints (including `url` and `indexPath`). Bare Swift
   class names resolve inside the app module automatically. When the result is an
   object, the response carries a weak `handle` (and `handles` when the result is
-  an array of objects).
+  an array of objects). Because returned handles are weak, freshly allocated
+  autoreleased objects that are not cached by UIKit or retained by the receiver
+  may deallocate between RPC calls; prefer `create` or UIKit-cached factories
+  when passing an object into a later call.
 - `hook({ class, selector, mode, signature, classMethod, id }, handler)` → hook id.
   `mode`: `before`, `after`, `replace`; `signature`: optional (auto-inferred when
   omitted) — `v`, `o`, `vo`, `vB`, `voB`, `voo`, `oo`. Supports subclass hooking
@@ -164,6 +182,26 @@ Decoration must not take touches. Two safe shapes:
   never comes up, while every op still answers ok. Passing `interactive: false`
   at creation is the fix; `set(handle, 'userInteractionEnabled', false)` afterwards
   works too (the KVC key is `userInteractionEnabled`, not `isUserInteractionEnabled`).
+
+## Plugin Engineering Conventions
+
+- **Prefer declarative slots first.** Use `ctx.ui.navbar`, `ctx.ui.composer`,
+  `ctx.ui.menus`, `ctx.ui.settings`, `ctx.ui.overlays`, and `ctx.ui.theme`
+  (see [Plugins.md](Plugins.md)) whenever they express the UI change. Reserve
+  `ctx.native` for custom rendering, controller/menu dispatch, and behaviors
+  that declarative slots do not expose.
+- **Deduplicate `requestGrant()`.** Share one in-flight promise inside the
+  plugin so concurrent startup hooks and panel messages never present stacked
+  grant alerts.
+- **Clean up explicitly in `deactivate()`.** Call `unhook(id)` and
+  `unsubscribe(id)` for every active hook/subscription and release owned
+  handles, rather than relying solely on host-side restore.
+- **Debounce and guard high-frequency hooks.** Coalesce layout, KVO, and
+  navigation callbacks with a timer and a re-entrancy flag so bursty UIKit
+  updates stay comfortably below the 60 ops/s/plugin rate limit.
+- **Release temporary controller handles after presentation.** When pushing or
+  presenting a controller created with `create({ class })`, call `release` once
+  UIKit retains it so the owned-handle quota stays bounded.
 
 ## Safety
 
@@ -245,13 +283,19 @@ exercise production registration, disable, grant revocation and master-off;
 check restoration of properties on pre-existing objects and conflicts between
 two plugins. The device subset does not establish those guarantees.
 
-## Example
+## Examples
 
-`Documents/Plugins/examples/composer-vines/` grows a hand-drawn vine around the
-composer's glass card (ComposerView inset 10 pt, outset 4 pt): a perimeter
-sampled with organic wobble and closed Catmull-Rom cubics, stroke-grown with
-`strokeEnd`, leaves anchored at their base and scaled in, corner tendrils and
-small flowers, all transforms baked into path points. It subscribes to
-`ComposerView.layer` `bounds` (KVO) and re-grows on resize (keyboard, multiline,
-approval bar), releasing the previous canvas with `remove(canvas, true)` so the
-handle quota stays bounded. See its `backend.js`.
+- `Documents/Plugins/examples/composer-vines/` grows a hand-drawn vine around
+  the composer's glass card (`ComposerView` inset 10 pt, outset 4 pt): a
+  perimeter sampled with organic wobble and closed Catmull-Rom cubics,
+  stroke-grown with `strokeEnd`, leaves anchored at their base and scaled in,
+  corner tendrils and small flowers, all transforms baked into path points. It
+  subscribes to `ComposerView.layer` `bounds` (KVO) and re-grows on resize
+  (keyboard, multiline, approval bar), releasing the previous canvas with
+  `remove(canvas, true)` so the handle quota stays bounded.
+- `Documents/Plugins/examples/chat-toolbar/` combines declarative
+  `ctx.ui.navbar` items (with custom SF Symbols, `iconSize`, and `spacing`), an
+  in-process HTML configuration panel, and `ctx.native` reflection
+  (`controllers`, `menuItems`, `create`, `invoke`) to expose Settings pages,
+  chat menu actions, quick prompts, URLs, and arbitrary Objective-C entry points
+  from the chat navigation bar.

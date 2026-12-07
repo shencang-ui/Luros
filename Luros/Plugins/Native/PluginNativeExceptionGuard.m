@@ -302,16 +302,32 @@ static const char *luros_strip_qualifiers(const char *type) {
 + (BOOL)fulfillDeferredMenuElement:(UIMenuElement *)element
                         completion:(void (^)(NSArray<UIMenuElement *> *_Nullable))completion {
     @try {
+        id raw = nil;
         SEL providerSel = NSSelectorFromString(@"elementProvider");
-        if (![element respondsToSelector:providerSel]) {
+        if ([element respondsToSelector:providerSel]) {
+            raw = ((id (*)(id, SEL))objc_msgSend)(element, providerSel);
+        }
+        if (!raw) {
+            for (Class cls = [element class]; cls && cls != [NSObject class]; cls = class_getSuperclass(cls)) {
+                Ivar ivar = class_getInstanceVariable(cls, "_elementProvider");
+                if (ivar) {
+                    raw = object_getIvar(element, ivar);
+                    if (raw) break;
+                }
+            }
+        }
+        if (!raw) {
+            @try {
+                raw = [element valueForKey:@"elementProvider"];
+            } @catch (NSException *ignored) {
+                raw = nil;
+            }
+        }
+        if (!raw) {
             return NO;
         }
         typedef void (^LurosDeferredCompletion)(NSArray<UIMenuElement *> *);
         typedef void (^LurosDeferredProvider)(LurosDeferredCompletion);
-        id raw = ((id (*)(id, SEL))objc_msgSend)(element, providerSel);
-        if (!raw) {
-            return NO;
-        }
         LurosDeferredProvider provider = (LurosDeferredProvider)raw;
         provider(^(NSArray<UIMenuElement *> *items) {
             if (completion) {

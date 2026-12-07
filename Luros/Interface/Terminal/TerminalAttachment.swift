@@ -118,7 +118,7 @@ struct TerminalAttachment: Equatable {
 
     /// One event as the batch runner needs it: its number, and — for a
     /// truncation — the sequence its tail continues from.
-    struct BatchItem: Equatable {
+    struct BatchItem: Equatable, Sendable {
         var seq: UInt64
         var truncation: Bool
         var throughSeq: UInt64?

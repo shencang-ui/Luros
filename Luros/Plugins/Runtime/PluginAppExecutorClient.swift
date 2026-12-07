@@ -1,4 +1,5 @@
 import Darwin
+import Dispatch
 import Foundation
 import LurosCore
 import LurosProtocol
@@ -12,9 +13,17 @@ final class PluginAppExecutorClient: @unchecked Sendable {
     static let shared = PluginAppExecutorClient()
 
     private let lock = NSLock()
+    private let writeLock = NSLock()
+    private let eventQueue = DispatchQueue(label: "com.fluoxetine.luros.plugin-app-executor.events")
     private let socketPath: String
     private var fd: Int32 = -1
     private var running = false
+
+    @objc dynamic var isConnected: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return fd >= 0
+    }
 
     init(socketPath: String = PluginPaths.socketPath(uid: geteuid())) {
         self.socketPath = socketPath
@@ -38,16 +47,25 @@ final class PluginAppExecutorClient: @unchecked Sendable {
     }
 
     func pushEvent(pluginID: String, subID: String, payload: JSONValue) {
-        lock.lock()
-        let target = fd
-        lock.unlock()
-        guard target >= 0 else { return }
-        let request = PluginRPCRequest(
-            method: PluginNativeRPC.event,
-            params: .object(["pluginID": .string(pluginID), "id": .string(subID), "payload": payload])
-        )
-        guard let data = try? JSONEncoder().encode(request) else { return }
-        _ = PluginHostServer.writeFrame(fd: target, payload: data)
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let target = self.fd
+            self.lock.unlock()
+            guard target >= 0 else { return }
+            let request = PluginRPCRequest(
+                method: PluginNativeRPC.event,
+                params: .object(["pluginID": .string(pluginID), "id": .string(subID), "payload": payload])
+            )
+            guard let data = try? JSONEncoder().encode(request) else { return }
+            _ = self.writeFrame(target, data)
+        }
+    }
+
+    private func writeFrame(_ fd: Int32, _ data: Data) -> Bool {
+        writeLock.lock()
+        defer { writeLock.unlock() }
+        return PluginHostServer.writeFrame(fd: fd, payload: data)
     }
 
     private func loop() {
@@ -65,7 +83,7 @@ final class PluginAppExecutorClient: @unchecked Sendable {
             lock.unlock()
             let register = PluginRPCRequest(method: PluginNativeRPC.registerAppExecutor)
             if let data = try? JSONEncoder().encode(register),
-               PluginHostServer.writeFrame(fd: connected, payload: data),
+               writeFrame(connected, data),
                PluginHostServer.readFrame(fd: connected) != nil
             {
                 readLoop(connected)
@@ -137,7 +155,7 @@ final class PluginAppExecutorClient: @unchecked Sendable {
 
     private func reply(_ fd: Int32, _ response: PluginRPCResponse) {
         guard let data = try? response.encodedReply() else { return }
-        _ = PluginHostServer.writeFrame(fd: fd, payload: data)
+        _ = writeFrame(fd, data)
     }
 }
 

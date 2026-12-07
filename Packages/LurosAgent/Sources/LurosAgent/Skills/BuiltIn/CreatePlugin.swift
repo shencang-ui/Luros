@@ -1,187 +1,153 @@
 extension BuiltInSkills {
     static let createPlugin = SkillDocument(
         name: "luros-create-plugin",
-        description: "When the user asks to create, edit, debug, or hot-reload a Luros full-stack JS plugin (Tools, Hooks, Prompt injection, WKWebView UI panel, Chat cards, Desktop Pet HUD actions, or background HTTP/timer services).",
+        description: "When the user asks to create, edit, debug, or hot-reload a Luros full-stack JS plugin (Tools, Hooks, Declarative Global UI slots, ctx.native UIKit reflection/layers/hooks, in-process HTML UI panel, Chat cards, Desktop Pet HUD actions, or background HTTP/timer services).",
         body: """
         # Creating a Luros Full-Stack JS Plugin
 
         Luros plugins are self-contained folders under `~/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/`
-        (or `<jbroot>/var/mobile/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/` on roothide).
+        (mobile's home: `<jbroot>/var/mobile/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/` on roothide,
+        `/var/mobile/Documents/com.fluoxetine.luros/Plugins/<plugin-id>/` on rootless).
         Backend code runs inside an isolated `JavaScriptCore` context in the mobile `Luros --plugin-host`
-        process, and UI panels run in a sandboxed `WKWebView` wired to `window.luros`.
+        process (falling back in-process when `lurosd` is absent). HTML panels and HTML overlays render
+        in-process via `UIWebView` (`WebKitLegacy`) over `luros-plugin://` and communicate with `backend.js`
+        through `window.luros`.
 
-        ## 1. Directory Layout
+        ## 1. Directory Layout & Manifest
 
         ```text
         <DataRoot>/Plugins/<plugin-id>/
-        ├── manifest.json   # Required metadata, 13-language names/descriptions, settings & UI entry
-        ├── backend.js      # CommonJS entry exporting activate(ctx) and optional deactivate()
+        ├── manifest.json   # Required metadata, 13-language names/descriptions, capabilities, settings & UI entry
+        ├── backend.js      # CommonJS entry exporting { activate(ctx), deactivate() }
         └── ui/
-            └── index.html  # Optional WKWebView UI panel
+            └── index.html  # Optional HTML UI panel (or panel.html; sibling assets served via luros-plugin://)
         ```
 
         - `<plugin-id>` must match `^[a-z0-9][a-z0-9._-]{0,94}[a-z0-9]$` (for example `community.device-stats`).
         - Provide 13 languages in `localizedNames` and `localizedDescriptions`:
           `en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, `ar`, `tr`.
+        - Declare `"capabilities": ["native"]` in `manifest.json` if the plugin uses `ctx.native.*`.
+        - Never hardcode a bootstrap prefix or `.jbroot-*` path; derive paths from `ctx.pluginDir` and `ctx.dataRoot`.
 
-        ## 2. Backend JS API (`activate(ctx)`)
+        ## 2. Entry Module & Lifecycle Conventions
+
+        `ctx` is **never** a global variable — it is passed into the exported entry function:
 
         ```js
-        exports.activate = function(ctx) {
-          // 1. Register an Agent Tool (may optionally return a rich chat card)
-          ctx.tools.register({
-            name: "my_plugin_check",
-            description: "Inspect something and return a summary card.",
-            parameters: {
-              type: "object",
-              properties: { target: { type: "string" } }
-            },
-            handler: async function(args, meta) {
-              return {
-                text: "Done for " + (args.target || "device"),
-                card: {
-                  title: "Check Report",
-                  height: 160,
-                  html: "<div style='padding:12px;font-family:-apple-system'>OK</div>"
-                }
-              };
-            }
-          });
+        var ctx = null;
 
-          // 2. Lifecycle Hooks: PreToolUse, PostToolUse, BeforePrompt, AfterTurn
-          ctx.hooks.on("BeforePrompt", function(info) {
-            return { prompt: "Always verify plugin logs after reloading." };
-          });
-          ctx.hooks.on("PreToolUse", function(call) {
-            // Return { block: true, reason: "..." } or { arguments: {...} }
-            return null;
-          });
-          ctx.hooks.on("PostToolUse", function(res) {
-            // Return { output: "...", card: { title, html, height } }
-            return null;
-          });
-
-          // 3. UI Panel Bridge (responds to window.luros.invoke(method, payload))
-          ctx.ui.onMessage(async function(method, payload) {
-            if (method === "ping") return { ok: true, now: Date.now() };
-            return { error: "unknown method" };
-          });
-
-          // 4. Global Native UI Slots (Declarative, Hot-Reloadable, Zero Compilation)
-          // 4a. Composer toolbar item beside the context ring: kind = "ring" | "badge" | "icon"
-          ctx.ui.composer.setItem({
-            id: "usage_ring",
-            kind: "ring",          // "ring", "badge", or "icon"
-            title: "Quota",
-            progress: 0.42,        // 0.0 .. 1.0 for "ring"
-            text: "42",            // center text for "ring" or label for "badge"
-            symbol: "gauge",       // SF Symbol for "icon"
-            color: "green",        // "accent"|"green"|"orange"|"red"|"purple"|"teal"|"pink"|"gray"|"#RRGGBB"
-            order: 10,
-            onTap: async function() {
-              return { title: "Quota", message: "42% used", openPanel: false };
-            }
-          });
-
-          // 4b. Global chat top banner
-          // ctx.ui.banners.set({ id: "status", title: "Live", detail: "...", actionTitle: "Open", color: "teal", onAction: () => ({ openPanel: true }) });
-
-          // 4c. Global menu mutations: slot = "chat.more" | "settings.more" | "message.actions"
-          ctx.ui.menus.add({
-            id: "quick_menu",
-            slot: "chat.more",
-            title: "Quick Snapshot",
-            symbol: "waveform.path.ecg",
-            order: 10,
-            onTap: async function(info) {
-              return { title: "Snapshot", message: "Chat: " + (info.chatID || "none") };
-            }
-          });
-          // Also supported: ctx.ui.menus.rename({ id, slot, target, title }) / ctx.ui.menus.hide({ id, slot, target })
-
-          // 4d. Settings page native rows & mutations: section = "chat" | "agent" | "environment" | "other" | "about"
-          ctx.ui.settings.addRow({
-            id: "live_row",
-            section: "environment",
-            title: "Plugin Status",
-            subtitle: "Healthy",
-            symbol: "checkmark.circle",
-            order: 10,
-            onTap: async function() { return { openPanel: true }; }
-          });
-          // Toggle switch row: pass toggleValue: true/false and onToggle: ({ value }) => ...
-          // Built-in row edits: ctx.ui.settings.overrideRow({ id, target: "about", subtitle: "Custom" })
-          // Built-in row hide:  ctx.ui.settings.hideRow({ id, target: "templates" }) (note: "plugins" can never be hidden)
-
-          // 4e. Sidebar dynamic shortcut & global /slash command & imperative toast/alert/panel
-          ctx.ui.sidebar.setItem({ id: "quick", title: "Quick Tool", subtitle: "Ready", onTap: () => ({ openPanel: true }) });
-          ctx.ui.commands.register({
-            name: "ping",
-            description: "Run quick plugin ping",
-            handler: async function(info) { return { title: "Pong", message: info.arguments || "OK" }; }
-          });
-          // Imperative global UI from background timers/webhooks:
-          // ctx.ui.present.toast("Title", "Message") / .alert("Title", "Message") / .panel()
-
-          // 4f. Universal App-Wide UIKit Engine (works on EVERY screen in Luros, auto-reverts on disable!)
-          // Screen lifecycle & live view-tree inspector:
-          // var cur = ctx.ui.screens.current();          // { topScreen, title, visibleScreens }
-          // ctx.ui.screens.onChange(function(info) { ctx.log.info("Navigated to " + info.topScreen); });
-          // var tree = ctx.ui.inspect({ viewClass: "UILabel" }); // inspect live UIView tree of active screen
-          //
-          // Inject navigation bar items into ANY screen (screen supports "*", "Settings*", "ChatController,AboutViewController"):
-          // ctx.ui.navbar.setItem({ id: "nav_btn", screen: "*", position: "right", kind: "ring", title: "Usage", progress: 0.5, text: "50", color: "teal", onTap: () => ({ openPanel: true }) });
-          // Universal menu mutations also support slot: "*" or "nav:<ScreenName>" on any screen's UIBarButtonItem menu.
-          //
-          // Cross-screen draggable window overlays (kind: "ring" | "pill" | "button" | "html"):
-          // ctx.ui.overlays.set({ id: "float_ring", screen: "*", kind: "ring", title: "Disk", progress: 0.7, text: "70", color: "orange", anchor: "bottomRight", offsetX: 16, offsetY: 120, draggable: true, onTap: () => ({ openPanel: true }) });
-          //
-          // Reversible declarative view-tree patches on ANY screen (auto-restores original values on remove/disable):
-          // ctx.ui.patch.addTableRow({ id: "sub_row", screen: "AboutViewController", title: "Health", detail: "OK", symbol: "checkmark.circle", onTap: () => ({ title: "Health", message: "All good" }) });
-          // ctx.ui.patch.setText({ id: "rename_lbl", screen: "SomeController", targetType: "UILabel", targetText: "Old", value: "New" });
-          // ctx.ui.patch.setColor({ id: "tint_btn", screen: "*", targetId: "myButton", color: "purple" });
-          // ctx.ui.patch.hide({ id: "hide_el", screen: "SomeController", targetText: "Noise" });
-          // ctx.ui.patch.inject({ id: "add_badge", screen: "SomeController", targetType: "UIStackView", kind: "badge", title: "LIVE", color: "green", position: "end", onTap: () => ({ openPanel: true }) });
-          //
-          // App-wide theme override (auto-reverts on reset/disable):
-          // ctx.ui.theme.set({ accentColor: "#7C3AED", navBarTint: "#7C3AED" }); // ctx.ui.theme.reset();
-
-          // 5. Desktop Pet HUD Action & Bubble
-          ctx.pet.registerAction({
-            id: "quick_check",
-            title: "Quick Check",
-            icon: "bolt.fill",
-            handler: async function() {
-              ctx.pet.showBubble("Check complete!", 4);
-              return "Check complete!";
-            }
-          });
-
-          // 6. Background Services & Host Helpers
-          // ctx.service.setInterval(fn, ms) / setTimeout(fn, ms)
-          // ctx.service.startHttpServer(port, async (req) => ({ status: 200, body: "..." }))
-          // ctx.service.triggerAgent({ projectId, prompt })
-          // ctx.service.notify({ title, body })
-          // ctx.fs: readFile / writeFile / exists / readDir / mkdir / remove
-          // ctx.exec.run(command, args, { cwd, timeoutMs })
-          // ctx.http.fetch(url, { method, headers, body, timeoutMs })
-          // ctx.storage: get / set / delete / keys
-          // ctx.config: get / all / onChange
-          // ctx.log: info / warn / error
+        module.exports = {
+          activate: function(pluginCtx) {
+            ctx = pluginCtx;
+            // Register tools, hooks, UI slots, commands, and optional native hooks.
+          },
+          deactivate: function() {
+            // Cancel timers, remove dynamic UI slots, and call ctx.native.unhook / unsubscribe.
+          }
         };
         ```
 
-        ## 3. UI Panel Bridge (`ui/index.html`)
+        Exporting `exports.activate = function(ctx) { ... }` or a bare `module.exports = function(ctx) { ... }`
+        is also supported, but plugins with timers, native hooks, or subscriptions should always implement
+        `deactivate()` to clean up deterministically on disable or hot-reload.
 
-        - `await window.luros.invoke(method, payload)` calls `ctx.ui.onMessage`.
-        - CSS variables `--luros-bg`, `--luros-card`, `--luros-fg`, `--luros-muted`, `--luros-accent`, `--luros-border` match the active light/dark theme automatically.
+        ## 3. Declarative UI Surface (`ctx.ui.*`)
 
-        ## 4. Creator Live Test Loop
+        Prefer declarative slots over `ctx.native` UIKit mutation whenever a slot covers the need. Declarative
+        slots are diffed by `PluginGlobalUIEngine`, survive navigation transitions without flicker, and revert
+        automatically when a plugin is disabled.
 
-        1. Write `manifest.json`, `backend.js`, and optional `ui/index.html` into `<DataRoot>/Plugins/<plugin-id>/`.
+        - **Navigation bar (`ctx.ui.navbar`)**:
+          ```js
+          ctx.ui.navbar.setItem({
+            id: "quick_git",
+            screen: "ChatController",   // "*", exact class name, "Settings*", or comma-separated list
+            position: "right",          // "right" (up to 3) or "left" (up to 2)
+            kind: "icon",               // "icon" | "text" | "ring" | "badge"
+            title: "Open Git",          // also used as accessibilityLabel
+            symbol: "arrow.triangle.branch", // any valid SF Symbol on the device's iOS version (fallback: cube.transparent)
+            iconSize: 17,               // optional point size (10..32)
+            spacing: 8,                 // optional spacing adjustment (-8..24)
+            color: "accent",            // optional named color or "#RRGGBB"
+            order: 10,
+            onTap: async function() { return { openPanel: false }; }
+          });
+          // ctx.ui.navbar.removeItem("quick_git");
+          ```
+          Specifying `iconSize` or `spacing` renders a native `UIButton.Configuration.plain()` bar item with
+          vector `SymbolConfiguration(pointSize:)` and explicit layout constraints. Existing items whose spec
+          did not change are preserved across `viewDidAppear` transitions.
+        - **Composer (`ctx.ui.composer`)**: `setItem({ id, kind: "ring"|"badge"|"icon", title, progress, text, symbol, color, order, onTap })`, `removeItem(id)`.
+        - **Banners (`ctx.ui.banners`)**: `set({ id, title, detail, actionTitle, color, onAction })`, `remove(id)`.
+        - **Menus (`ctx.ui.menus`)**: `add` / `rename` / `hide` / `remove` on `slot: "chat.more" | "settings.more" | "message.actions" | "*" | "nav:<ScreenName>"`.
+        - **Settings (`ctx.ui.settings`)**: `addRow` (supports `toggleValue` + `onToggle`), `overrideRow`, `hideRow` (`"plugins"` cannot be hidden), `remove` on `section: "chat" | "agent" | "environment" | "other" | "about"`.
+        - **Sidebar (`ctx.ui.sidebar`)**: `setItem({ id, title, subtitle, symbol, order, onTap })`, `removeItem(id)`.
+        - **Overlays (`ctx.ui.overlays`)**: `set({ id, screen, kind: "ring"|"pill"|"button"|"html", title, text, progress, symbol, color, html, anchor, offsetX, offsetY, width, height, draggable, onTap })`, `remove(id)`.
+        - **View patches (`ctx.ui.patch`)**: `addTableRow`, `setText`, `setColor`, `hide`, `inject`, `remove`.
+        - **Theme (`ctx.ui.theme`)**: `set({ accentColor, pageBackground, navBarTint, order })`, `reset()`.
+        - **Slash commands (`ctx.ui.commands`)**: `register({ name, description, handler })`.
+        - **Presentation (`ctx.ui.present`)**: `toast(title, message)`, `alert(title, message)`, `panel()`.
+        - **Screens & live view tree**:
+          - `ctx.ui.screens.current()` → `{ topScreen, title, visibleScreens, updatedAt }`
+          - `ctx.ui.screens.onChange(fn)` — notified on screen appearance and foreground changes
+          - `ctx.ui.inspect({ viewClass?, text?, id? })` — inspects the latest exported `ui-tree.json`
+        - **Panel messaging**: `ctx.ui.onMessage(async (method, payload) => result)`, `ctx.ui.postMessage(panelID, payload)`.
+
+        Slot callbacks (`onTap`, `onToggle`, command handlers) may return `{ title?, message?, openPanel?, sendPrompt?, bubble? }`.
+
+        ## 4. Native Capability (`ctx.native.*`)
+
+        Requires `"capabilities": ["native"]` in `manifest.json` and runtime user consent via
+        `await ctx.native.requestGrant()`. All methods return Promises, run on the app's main actor, catch
+        ObjC exceptions, and are bounded by a 10 s timeout, 60 ops/s/plugin rate limit, and 256 owned-handle cap.
+
+        - **Inspect**: `query(match, { limit, handle })`, `tree({ depth, handle, layers })`, `layerTree({ handle, depth })`, `controllers({ depth })`, `menuItems(handle)` (flattens submenus, fulfills `UIDeferredMenuElement`, and retains materialized `UIAction`s until the next `menuItems` call or `restore`).
+        - **Create & mutate**: `create({ class, interactive })` (supports ObjC `UIView`/`CALayer`/`NSObject` classes and app-registered Swift `UIViewController` subclasses such as `SettingsViewController` and its sub-pages), `set(handle, key, value, hint)`, `add(parentHandle, childHandle, index?)`, `remove(handle, releaseTree?)`, `release(handle)`, `constrain(...)`, `animate(...)`.
+        - **Events, reflection & hooks**:
+          - `subscribe({ handle?, event, keyPath?, name?, id? }, handler)` (`tap`, `pan`, `valueChanged`, `kvo`, `notification`, `displayLink`) / `unsubscribe(id)`.
+          - `invoke({ handle | class, selector, args, hint, argHints })` — arbitrary ObjC reflection via `NSInvocation`; pass `{ $handle: id }` anywhere in `args` (including arrays). Returns weak `handle` / `handles`.
+          - `hook({ class, selector, mode, signature?, classMethod?, id? }, handler)` (`before` | `after` | `replace`; signatures `v`, `o`, `vo`, `vB`, `voB`, `voo`, `oo`) / `unhook(id)`.
+          - `restore()`.
+
+        ### Native Engineering Rules
+
+        - **Single-flight `requestGrant()`**: cache one in-flight promise so concurrent startup/panel calls never stack duplicate permission alerts.
+        - **Never block touches with decorative overlays**: attach `CALayer`/`CAShapeLayer` to a view's layer, or create host `UIView`s with `{ class: "UIView", interactive: false }`.
+        - **Respect weak vs owned handles**: `invoke`/`query`/`controllers` return weak handles (ephemeral autoreleased return values may deallocate between RPC calls). Always call `remove(oldRoot, true)` on subtree rebuilds and `release(handle)` after pushing/presenting a temporary `create()` controller.
+        - **Debounce & guard hooks**: debounce layout/KVO/navigation hooks and guard against re-entrancy so bursts stay well below 60 ops/s.
+        - **Explicit cleanup**: call `unhook(id)` and `unsubscribe(id)` in `deactivate()`. Granted `"native"` plugins are automatically re-activated when a fresh app process connects to `Luros --plugin-host`.
+
+        ## 5. Tools, Hooks, Pet HUD & Host Services
+
+        - **Agent tools**: `ctx.tools.register({ name, description, parameters, handler })` — handler returns a string or `{ text, isError?, card?: { title, html, height, panelId? } }`.
+        - **Agent hooks**: `ctx.hooks.on("PreToolUse" | "PostToolUse" | "BeforePrompt" | "AfterTurn", handler)`.
+        - **Desktop Pet**: `ctx.pet.registerAction({ id, title, icon, handler })`, `ctx.pet.showBubble(text, duration)`.
+        - **Services & IO**:
+          - `ctx.service`: `setInterval`, `clearInterval`, `setTimeout`, `clearTimeout`, `startHttpServer(port, handler)` (1024–65535), `triggerAgent({ projectId, prompt })`, `notify({ title, body })`
+          - `ctx.quota.refresh(opts?)` — rate-limited provider quota refresh (never exposes credentials)
+          - `ctx.fs`: `readFile`, `writeFile`, `exists`, `readDir`, `mkdir`, `remove`
+          - `ctx.exec.run(command, args, { cwd, timeoutMs })`
+          - `ctx.http.fetch(url, { method, headers, body, timeoutMs })`
+          - `ctx.storage`: `get`, `set`, `delete`, `keys` (persisted to `.storage.json`)
+          - `ctx.config`: `get`, `all`, `onChange`
+          - `ctx.log` / `console`: `info`, `warn`, `error` (written to `.plugin.log`)
+
+        ## 6. HTML Panel Bridge (`ui/index.html` / `panel.html`)
+
+        Panels run in-process on `UIWebView` (`WebKitLegacy`) over `luros-plugin://<hostID>/...`.
+        - `window.luros.plugin` → `{ id, name, version }`
+        - `await window.luros.invoke(method, payload)` → calls `ctx.ui.onMessage`
+        - `await window.luros.reload(pluginId?)`, `listPlugins()`, `getLogs(pluginId?, limit?)`, `sendPrompt(text)`, `onEvent(cb)`
+        - CSS variables injected on `:root` (`document.documentElement.dataset.theme` is `"light"` or `"dark"`):
+          `--luros-bg`, `--luros-card`, `--luros-fg`, `--luros-muted`, `--luros-accent`, `--luros-border`.
+        - Keep panel JS/CSS offline-safe and compatible with `WebKitLegacy` (standard ES5/ES6, `Promise`/`async`, CSS variables, Flexbox/Grid; no external CDNs; escape dynamic text before inserting into HTML).
+
+        ## 7. Creator Live Test Loop
+
+        1. Write `manifest.json`, `backend.js`, and optional HTML panel into `<DataRoot>/Plugins/<plugin-id>/`.
         2. Call `luros_plugin_toggle` with `{ plugin_id, enabled: true }` to enable the plugin.
         3. Call `luros_plugin_reload` with `{ plugin_id }` after every edit.
-        4. Call `luros_plugin_logs` with `{ plugin_id }` to confirm zero activation errors.
+        4. Call `luros_plugin_logs` with `{ plugin_id }` to confirm zero activation or runtime errors.
         5. Never use an unguarded variable in any shell `rm -rf` — always spell `${var:?}`.
         """
     )
