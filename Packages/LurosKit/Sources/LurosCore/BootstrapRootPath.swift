@@ -29,6 +29,19 @@ public enum BootstrapRootPath {
         return "/" + components.joined(separator: "/")
     }
 
+    /// The path as far as its roothide root, or nil outside one. The path is
+    /// read as spelled: resolving it could only lose the name looked for.
+    public static func containing(_ path: String) -> String? {
+        guard let range = rootRange(path) else { return nil }
+        return "/" + range.components[...range.index].joined(separator: "/")
+    }
+
+    /// Mobile's home for a process whose own path is `path`:
+    /// `<jbroot>/var/mobile` on roothide, `/var/mobile` elsewhere.
+    public static func mobileHome(for path: String) -> String {
+        (containing(path) ?? "") + "/var/mobile"
+    }
+
     /// The part of `path` below its roothide root (`usr/lib/x`, empty for
     /// the root itself); nil outside one. A name made from this, unlike one
     /// made from the whole path, stays the same when the root is renamed.

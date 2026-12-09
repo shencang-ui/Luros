@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import LurosProtocol
 
 // lurosd is two processes from one executable:
 //
@@ -24,6 +25,13 @@ private let installRoot: String = {
     let root = String(ownPath.dropLast(executableSuffix.count))
     return root.isEmpty ? "/" : root
 }()
+
+// The control directory lives inside mobile's home (`LurosControlDirectory`);
+// remove any legacy `/tmp` or `/var/tmp` directory best effort at startup.
+// `--installer` runs as root for a single package job and needs no sockets.
+if CommandLine.arguments.dropFirst().first != InstallerMode.argument {
+    LurosControlDirectory.removeLegacyDirectories(uid: WorkerRole.mobileUID)
+}
 
 if CommandLine.arguments.dropFirst().first == InstallerMode.argument {
     // One install job as root, spawned by the session host with a job on

@@ -37,7 +37,8 @@ actor AgentPluginClient {
 
     init(backend: any AgentHostBackend, dataRoot: URL?) {
         self.backend = backend
-        self.socketPath = PluginPaths.socketPath(uid: geteuid())
+        let home = dataRoot?.deletingLastPathComponent().deletingLastPathComponent().path
+        self.socketPath = PluginPaths.socketPath(home: home, uid: geteuid())
         self.pluginsDirectory = dataRoot?.appendingPathComponent(PluginPaths.directoryName, isDirectory: true)
     }
 

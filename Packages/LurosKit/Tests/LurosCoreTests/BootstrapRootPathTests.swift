@@ -50,4 +50,15 @@ final class BootstrapRootPathTests: XCTestCase {
         XCTAssertEqual(BootstrapRootPath.rebased(recorded, onto: new + "/var/mobile"), recorded)
         XCTAssertEqual(BootstrapRootPath.rebased(old + "/usr/lib", onto: "/var/jb"), old + "/usr/lib")
     }
+
+    func testContainingAndMobileHomeResolveRoothideAndRootless() {
+        XCTAssertEqual(BootstrapRootPath.containing(old + "/Applications/Luros.app"), old)
+        XCTAssertEqual(BootstrapRootPath.mobileHome(for: old + "/Applications/Luros.app"), old + "/var/mobile")
+        XCTAssertEqual(
+            BootstrapRootPath.containing("/var/containers/Bundle/Application/.jbroot-809D56B82B2E1CEA/usr/libexec/lurosd"),
+            "/var/containers/Bundle/Application/.jbroot-809D56B82B2E1CEA",
+        )
+        XCTAssertNil(BootstrapRootPath.containing("/var/jb/Applications/Luros.app"))
+        XCTAssertEqual(BootstrapRootPath.mobileHome(for: "/var/jb/Applications/Luros.app"), "/var/mobile")
+    }
 }

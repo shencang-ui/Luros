@@ -45,7 +45,11 @@ def main():
     executor = executor.replace(unavailable, "", 1)
     generated = "\n".join(flattened(part) for part in (
         source("Packages/LurosKit/Sources/LurosCore/JSON.swift"),
+        source("Packages/LurosKit/Sources/LurosCore/CanonicalPath.swift"),
+        source("Packages/LurosKit/Sources/LurosCore/BootstrapRootPath.swift"),
         between(store, "extension JSONValue {", "enum PluginStoreError"),
+        "public enum WorkerRole { public static let mobileUID: UInt32 = 501; public static let mobileGID: UInt32 = 501 }",
+        source(protocol + "ControlDirectory.swift"),
         between(types, "public enum PluginPaths", "public enum PluginSettingType"),
         between(types, "public struct PluginRPCRequest", "// MARK: - Declarative Native UI Slots"),
         error[error.index("public struct LurosError:"):],
