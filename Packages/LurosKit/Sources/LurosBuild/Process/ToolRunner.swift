@@ -19,12 +19,22 @@ public struct ToolInvocation: Sendable, Equatable {
     public var arguments: [String]
     public var workingDirectory: String
     public var environment: [String: String]
+    /// Optional POSIX scheduling nice value (`> 0` lowers CPU priority so
+    /// SpringBoard and foreground UI always preempt heavy builds).
+    public var niceValue: Int32?
 
-    public init(executable: String, arguments: [String], workingDirectory: String, environment: [String: String]) {
+    public init(
+        executable: String,
+        arguments: [String],
+        workingDirectory: String,
+        environment: [String: String],
+        niceValue: Int32? = nil,
+    ) {
         self.executable = executable
         self.arguments = arguments
         self.workingDirectory = workingDirectory
         self.environment = environment
+        self.niceValue = niceValue
     }
 
     /// For the build log: argv as one line, each element quoted when it
@@ -173,6 +183,10 @@ public enum ToolRunner {
             throw ToolFailure(
                 description: "could not start \(invocation.executable): \(String(cString: strerror(status)))",
             )
+        }
+        if let niceValue = invocation.niceValue {
+            _ = setpriority(PRIO_PROCESS, id_t(pid), niceValue)
+            _ = setpriority(PRIO_PGRP, id_t(pid), niceValue)
         }
         guard cancellation.register(pid) else {
             killpg(pid, SIGKILL)

@@ -19,6 +19,14 @@ enum EnvironmentHandler: DomainHandler {
             return await host.cancel(request, EnvironmentCancelRequest.self)
         case .developmentTools:
             return await developmentTools(request, host: host)
+        case .androidStatus, .androidCatalog, .androidDevices, .androidPair, .androidConnect,
+             .androidInstallAPK, .androidLogcat, .androidKeystoreList, .androidKeystoreCreate,
+             .androidSetDefaults:
+            return await host.forward(request, to: .environment)
+        case .androidInstall, .androidRemove:
+            return await host.startTask(request, kind: .environment, role: .environment, resumable: true)
+        case .androidSelfTest:
+            return await host.startTask(request, kind: .environment, role: .environment, resumable: false)
         default:
             return request.fail(LurosError(
                 .badRequest,

@@ -39,6 +39,8 @@ public final class EnvironmentWorker: @unchecked Sendable {
     var issues: GitHubIssueService
     let toolchains: ToolchainService
     let transfers: TransferService
+    let android: AndroidEnvironmentService
+    let adb: AndroidADBService
     let installer: any PackageInstaller
     private let emit: Emit
 
@@ -65,6 +67,8 @@ public final class EnvironmentWorker: @unchecked Sendable {
         issues = GitHubIssueService(layout: layout, credentials: credentials)
         toolchains = ToolchainService(layout: layout, backend: backend)
         transfers = TransferService(layout: layout, toolchains: toolchains, sdk: sdk)
+        android = AndroidEnvironmentService(layout: layout)
+        adb = AndroidADBService(layout: layout)
         // Nothing runs yet: a tree with no record is an interrupted import,
         // staging and local packages belong to tasks that no longer exist
         // (a setup packages its tree again when it resumes), and a marked
@@ -377,6 +381,67 @@ public final class EnvironmentWorker: @unchecked Sendable {
                     )
                     reporter.emit("result", result)
                 }
+            }
+        case .androidStatus:
+            await WorkerMain.serve(AndroidStatusRequest.self, request) { [self] _ in
+                android.status()
+            }
+        case .androidCatalog:
+            await WorkerMain.serve(AndroidCatalogRequest.self, request) { [self] _ in
+                android.catalog()
+            }
+        case .androidInstall:
+            await startTask(AndroidInstallRequest.self, request, resultInState: true) { [self] typed, _ in
+                return { reporter, staging in
+                    let status = try await self.android.install(typed, staging: staging, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: status))
+                }
+            }
+        case .androidRemove:
+            await startTask(AndroidRemoveRequest.self, request, resultInState: true) { [self] typed, _ in
+                return { reporter, _ in
+                    let status = try self.android.remove(typed, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: status))
+                }
+            }
+        case .androidSelfTest:
+            await startTask(AndroidSelfTestRequest.self, request, resultInState: true) { [self] typed, _ in
+                return { reporter, _ in
+                    let status = try self.android.selfTest(includeNDK: typed.includeNDK, reporter: reporter)
+                    try reporter.emit("result", JSONValue(encoding: status))
+                }
+            }
+        case .androidDevices:
+            await WorkerMain.serve(AndroidDevicesRequest.self, request) { [self] _ in
+                try adb.devices()
+            }
+        case .androidPair:
+            await WorkerMain.serve(AndroidPairRequest.self, request) { [self] in
+                try adb.pair($0)
+            }
+        case .androidConnect:
+            await WorkerMain.serve(AndroidConnectRequest.self, request) { [self] in
+                try adb.connect($0)
+            }
+        case .androidInstallAPK:
+            await WorkerMain.serve(AndroidInstallAPKRequest.self, request) { [self] in
+                try adb.installAPK($0)
+            }
+        case .androidLogcat:
+            await WorkerMain.serve(AndroidLogcatRequest.self, request) { [self] in
+                try adb.logcat($0)
+            }
+        case .androidKeystoreList:
+            await WorkerMain.serve(AndroidKeystoreListRequest.self, request) { [self] _ in
+                android.listKeystores()
+            }
+        case .androidKeystoreCreate:
+            await WorkerMain.serve(AndroidKeystoreCreateRequest.self, request) { [self] in
+                try android.createKeystore($0)
+            }
+        case .androidSetDefaults:
+            await WorkerMain.serve(AndroidSetDefaultsRequest.self, request) { [self] in
+                try android.setDefaults($0)
             }
         default:
             WorkerMain.unimplemented(request)

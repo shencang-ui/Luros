@@ -124,7 +124,7 @@ struct StorageChecks {
         note("logs spare the inbox and the running script")
 
         // The areas holding a model are never emptied here.
-        for area in [StorageArea.projects, .chats, .sessions, .sdks, .toolchains] {
+        for area in [StorageArea.projects, .chats, .sessions, .sdks, .toolchains, .android] {
             check(!area.isPurgeable, "\(area.rawValue) is not the host's to empty")
             var refused: LurosError?
             do {
@@ -184,6 +184,26 @@ struct StorageChecks {
         check(toolchains.bytes == 1590, "a toolchain is measured where it is unpacked, not only its registry")
         check(toolchains.failure == nil, "the toolchains area reads both folders")
         note("toolchains are measured in the bootstrap")
+
+        // Android environment excludes Android/gradle-home so the purgeable
+        // Gradle cache is never double-counted, and clearing the cache leaves
+        // installed runtimes and signing keystores untouched.
+        write(800, to: data.root.appendingPathComponent("Android/jdk/17/bin/java"))
+        write(400, to: data.root.appendingPathComponent("Android/keystores/release.jks"))
+        write(950, to: data.root.appendingPathComponent("Android/gradle-home/caches/modules.jar"))
+        let androidEnv = StorageKeeper.measure(.android, data: data, installRoot: bootstrap.path, children: false)
+        check(androidEnv.bytes == 1200 && androidEnv.files == 2, "android environment excludes gradle-home")
+        let gradleCache = StorageKeeper.measure(.gradleCache, data: data, installRoot: bootstrap.path, children: false)
+        check(gradleCache.bytes == 950 && gradleCache.files == 1, "gradle cache is measured on its own")
+        let gradleReclaimed = try StorageKeeper.purge(.gradleCache, data: data)
+        check(gradleReclaimed == 950, "clearing gradle cache reports reclaimed bytes")
+        check(!FileManager.default.fileExists(atPath: data.root.appendingPathComponent("Android/gradle-home").path),
+              "clearing gradle cache removes Android/gradle-home")
+        check(FileManager.default.fileExists(atPath: data.root.appendingPathComponent("Android/keystores/release.jks").path),
+              "clearing gradle cache leaves Android keystores untouched")
+        check(StorageKeeper.measure(.android, data: data, installRoot: bootstrap.path, children: false).bytes == 1200,
+              "clearing gradle cache leaves installed Android components untouched")
+        note("android environment and gradle cache are separated")
 
         // A running build or environment task stops an emptying; nothing else does.
         check(StorageKeeper.busy(["build": 1])?.code == .conflict, "a running build refuses an emptying")

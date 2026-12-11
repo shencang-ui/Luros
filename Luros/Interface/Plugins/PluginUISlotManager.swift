@@ -254,10 +254,9 @@ final class PluginUISlotManager {
            let record = PluginStore.shared.pluginRecord(id: pluginID),
            let presenter
         {
-            let panel = PluginWebPanelController(record: record) { prompt in
+            PluginWebPanelController.present(record: record, from: presenter) { prompt in
                 NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
             }
-            presenter.presentPageAsFormSheet(panel)
             return
         }
         if let message = response.message, !message.isEmpty {
@@ -281,10 +280,9 @@ final class PluginUISlotManager {
         switch directive.kind {
         case "panel":
             if let record = PluginStore.shared.pluginRecord(id: directive.pluginID), let presenter {
-                let panel = PluginWebPanelController(record: record) { prompt in
+                PluginWebPanelController.present(record: record, from: presenter) { prompt in
                     NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
                 }
-                presenter.presentPageAsFormSheet(panel)
             }
         case "alert":
             if let presenter {

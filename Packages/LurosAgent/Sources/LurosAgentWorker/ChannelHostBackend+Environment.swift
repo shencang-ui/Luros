@@ -87,6 +87,30 @@ public extension ChannelHostBackend {
         return try await toolchainTask(handle, operation: "luros_toolchain_self_test")
     }
 
+    func androidStatus(context _: HostCallContext) async throws -> AndroidStatusResponse {
+        try await environment("luros_android_status") { try await service.androidStatus() }
+    }
+
+    func androidDevices(context _: HostCallContext) async throws -> AndroidDevicesResponse {
+        try await environment("luros_android_devices") { try await service.androidDevices() }
+    }
+
+    func androidPair(_ request: AndroidPairRequest, context _: HostCallContext) async throws -> AndroidADBCommandResponse {
+        try await environment("luros_android_pair") { try await service.send(request) }
+    }
+
+    func androidConnect(_ request: AndroidConnectRequest, context _: HostCallContext) async throws -> AndroidADBCommandResponse {
+        try await environment("luros_android_connect") { try await service.send(request) }
+    }
+
+    func androidInstallAPK(_ request: AndroidInstallAPKRequest, context _: HostCallContext) async throws -> AndroidInstallAPKResponse {
+        try await environment("luros_android_install_apk") { try await service.send(request) }
+    }
+
+    func androidLogcat(_ request: AndroidLogcatRequest, context _: HostCallContext) async throws -> AndroidLogcatResponse {
+        try await environment("luros_android_logcat") { try await service.send(request) }
+    }
+
     func sdkImport(_ request: SDKImportToolRequest) async throws -> SDKImportToolResponse {
         let handle = try await environment("luros_sdk_import") {
             try await service.sdkImport(.repository(url: request.url, branch: request.branch))

@@ -620,10 +620,9 @@ final class ChatController: UIViewController {
                         guard let self,
                               let record = PluginStore.shared.pluginRecord(id: pluginID)
                         else { return }
-                        let panel = PluginWebPanelController(record: record) { prompt in
+                        PluginWebPanelController.present(record: record, from: self) { prompt in
                             NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
                         }
-                        self.presentPageAsFormSheet(panel)
                     }
                 }
             ListRow(ChatMessageRow.self)

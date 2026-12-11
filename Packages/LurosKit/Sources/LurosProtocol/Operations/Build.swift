@@ -34,17 +34,23 @@ public struct BuildArtifact: Codable, Sendable, Equatable {
     /// `maximumPackageFiles`: what the host looks up in the package
     /// database when irisind refuses the install.
     public var packageFiles: [String]?
-    /// `deb`, or `ipa` for an app project that asks for one: an `.ipa` is an
-    /// app the host installs itself, never a package dpkg sees. Nil is a deb,
-    /// from a build that could not make one.
+    /// `deb`, `ipa` for an iOS app project that asks for one, or `apk` for an
+    /// Android Gradle project. Neither `.ipa` nor `.apk` is seen by dpkg.
     public var format: String?
 
     /// Whether this is an `.ipa`: an app, which no package manager installs
     /// and the host puts on the device itself.
     public var isIPA: Bool { format == BuildArtifact.ipaFormat }
 
+    /// Whether this is an `.apk`: an Android application package, shared or
+    /// installed to a wireless-ADB Android device rather than this iOS device.
+    public var isAPK: Bool { format == BuildArtifact.apkFormat }
+
     /// What `format` says for an `.ipa`; every reader spells it from here.
     public static let ipaFormat = "ipa"
+
+    /// What `format` says for an `.apk`; every reader spells it from here.
+    public static let apkFormat = "apk"
 
     public static let maximumPackageFiles = 256
 

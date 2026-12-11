@@ -554,14 +554,20 @@ do {
     // The device's toolchains and SDKs: listed, set up, imported, tested
     // again, and the tasks it started read back (AgentEnvironmentRules and
     // EnvironmentHandler narrow each one). Removal stays the app's.
-    for operation: AppOperation in [.toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach] {
+    for operation: AppOperation in [.toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach,
+                                    .androidStatus, .androidCatalog, .androidInstall, .androidSelfTest,
+                                    .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat] {
         check(CallerPolicy.allows(.worker(.agent, instance: "s"), operation), "the agent reaches the device's toolchains and SDKs (\(operation.rawValue))")
     }
     let agentEnvironmentOperations = CallerPolicy.agentOperations.filter {
         $0.domain == .toolchain || $0.domain == .sdk || $0.domain == .environment
     }
     check(
-        agentEnvironmentOperations == [.toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach],
+        agentEnvironmentOperations == [
+            .toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest, .sdkList, .sdkImport, .environmentAttach,
+            .androidStatus, .androidCatalog, .androidInstall, .androidSelfTest,
+            .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat,
+        ],
         "and exactly those of the environment domains: \(agentEnvironmentOperations.map(\.rawValue).sorted())",
     )
     // The project's other conversations: AgentHandler narrows each one.

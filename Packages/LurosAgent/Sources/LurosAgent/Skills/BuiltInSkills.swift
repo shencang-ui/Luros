@@ -19,6 +19,7 @@ enum BuiltInSkills {
         deviceExecutables,
         packagingAndInstall,
         ipaDevelopment,
+        androidDevelopment,
         packageDependencies,
         crashTriage,
         deviceCLI,

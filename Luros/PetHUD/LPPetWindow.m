@@ -106,6 +106,7 @@ static BOOL LPInvokeObjectBOOL(id object, NSString *name, BOOL value) {
     UIPanGestureRecognizer *_pan;
     CGPoint _fingerOffset;
     NSUInteger _reaction;
+    BOOL _clipped;
 }
 
 static NSString *gWindowDiagnostic = @"not started";
@@ -174,6 +175,7 @@ static NSString *gWindowDiagnostic = @"not started";
 
     UIViewController *controller = [UIViewController new];
     _body = [[LPPetBody alloc] initWithFrame:(CGRect){CGPointZero, fixedFrame.size}];
+    _body.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _body.backgroundColor = UIColor.clearColor;
     _body.opaque = NO;
     _body.clipsToBounds = NO;
@@ -266,7 +268,7 @@ static NSString *gWindowDiagnostic = @"not started";
     _hostLayer.anchorPoint = CGPointZero;
     _hostLayer.bounds = f;
     _hostLayer.position = CGPointMake(f.origin.x * scale, f.origin.y * scale);
-    _hostLayer.masksToBounds = NO;
+    _hostLayer.masksToBounds = _clipped;
     _hostLayer.affineTransform = CGAffineTransformMakeScale(scale, scale);
 }
 
@@ -377,6 +379,18 @@ static NSString *gWindowDiagnostic = @"not started";
 }
 
 - (BOOL)placeInFrame:(CGRect)screenRect rotation:(CGFloat)rotation {
+    return [self placeInFrame:screenRect
+                   canvasSize:screenRect.size
+                  spriteFrame:(CGRect){CGPointZero, screenRect.size}
+                         edge:LPEdgeFree
+                     rotation:rotation];
+}
+
+- (BOOL)placeInFrame:(CGRect)screenRect
+          canvasSize:(CGSize)canvasSize
+         spriteFrame:(CGRect)spriteFrame
+                edge:(LPEdge)edge
+            rotation:(CGFloat)rotation {
     if (!_window || CGRectIsEmpty(screenRect) || !isfinite(screenRect.origin.x) || !isfinite(screenRect.origin.y)) return NO;
     CGFloat scale = (_window.screen ?: UIScreen.mainScreen).scale;
     if (!isfinite(scale) || scale <= 0) return NO;
@@ -392,17 +406,36 @@ static NSString *gWindowDiagnostic = @"not started";
                                     fabs(CGRectGetHeight(actual) - frame.size.height) > 1 ||
                                     fabs(actual.origin.x - frame.origin.x) > 1 ||
                                     fabs(actual.origin.y - frame.origin.y) > 1)) return NO;
+    CGRect bodyFrame = (CGRect){CGPointZero, frame.size};
+    if (!CGRectEqualToRect(_body.frame, bodyFrame)) {
+        _body.frame = bodyFrame;
+    }
+    BOOL clipped = (edge != LPEdgeFree);
+    _clipped = clipped;
+    _window.clipsToBounds = clipped;
+    _body.clipsToBounds = clipped;
+    _art.masksToBounds = clipped;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [self syncHostLayer];
-    _art.bounds = (CGRect){CGPointZero, frame.size};
+    CGSize artSize = (canvasSize.width > 0 && canvasSize.height > 0) ? canvasSize : frame.size;
+    CGRect effectiveSprite = CGRectIsEmpty(spriteFrame) ? (CGRect){CGPointZero, artSize} : spriteFrame;
+    _art.bounds = (CGRect){CGPointZero, artSize};
     _art.position = CGPointMake(frame.size.width / 2, frame.size.height / 2);
     _art.affineTransform = CGAffineTransformMakeRotation(rotation);
-    _petLayer.frame = _art.bounds;
-    _heart.position = CGPointMake(frame.size.width * .78, frame.size.height * .18);
-    _heart.affineTransform = CGAffineTransformMakeScale(frame.size.width / 32., frame.size.height / 32.);
+    _petLayer.frame = effectiveSprite;
+    _heart.position = CGPointMake(CGRectGetMinX(effectiveSprite) + effectiveSprite.size.width * .78,
+                                  CGRectGetMinY(effectiveSprite) + effectiveSprite.size.height * .18);
+    _heart.affineTransform = CGAffineTransformMakeScale(effectiveSprite.size.width / 32.,
+                                                        effectiveSprite.size.height / 32.);
     CGFloat badgeSize = 18.0;
-    _badgeBg.frame = CGRectMake(frame.size.width - badgeSize + 2, -2, badgeSize, badgeSize);
+    if (edge == LPEdgeLeft) {
+        _badgeBg.frame = CGRectMake(MAX(0, artSize.width - badgeSize), 0, badgeSize, badgeSize);
+    } else if (edge == LPEdgeRight) {
+        _badgeBg.frame = CGRectMake(0, 0, badgeSize, badgeSize);
+    } else {
+        _badgeBg.frame = CGRectMake(artSize.width - badgeSize + 2, -2, badgeSize, badgeSize);
+    }
     _badgeText.frame = CGRectMake(0, 2, badgeSize, badgeSize - 3);
     [CATransaction commit];
     return YES;

@@ -20,15 +20,23 @@ struct ProjectSummary: Hashable, Sendable {
                       let manifest = CanonicalPath.resolve(root + "/luros-project.json"),
                       manifest == root + "/luros-project.json",
                       let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
-                      let document = try? JSONCoding.decode(JSONValue.self, from: data),
-                      document["projectID"]?.stringValue != nil
+                      let rawDocument = try? JSONCoding.decode(JSONValue.self, from: data),
+                      rawDocument["projectID"]?.stringValue != nil
                 else { return nil }
+                let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+                let manifestURL = URL(fileURLWithPath: manifest)
+                let document = ProjectBuildMethod.syncAndroidManifestIfNeeded(
+                    at: rootURL,
+                    manifestURL: manifestURL,
+                    manifest: rawDocument,
+                )
+                let buildMethod = ProjectBuildMethod(manifest: document, projectRoot: rootURL)
                 let kind: DevelopmentExtensionKind = switch document["kind"]?.stringValue {
-                case "app": .app
+                case "app", "android": .app
                 case "tweak": .tweak
                 case "cli": .commandLineTool
                 case "preferences": .preferenceBundle
-                default: .workspace
+                default: buildMethod == .gradle ? .app : .workspace
                 }
                 return ProjectSummary(
                     name: name,
@@ -36,7 +44,7 @@ struct ProjectSummary: Hashable, Sendable {
                     displayName: document["displayName"]?.stringValue,
                     projectID: document["projectID"]?.stringValue,
                     automaticallyNamed: document["autoName"]?.boolValue == true,
-                    buildMethod: ProjectBuildMethod(manifest: document),
+                    buildMethod: buildMethod,
                     created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
                 )
             }
@@ -58,8 +66,12 @@ struct ProjectSummary: Hashable, Sendable {
         displayName.flatMap { ProjectDisplayName.isValid($0) ? $0 : nil } ?? name
     }
 
+    var isAndroid: Bool {
+        buildMethod == .gradle
+    }
+
     var kindName: String {
-        kind.displayName
+        isAndroid ? String(localized: "Android App") : kind.displayName
     }
 }
 
@@ -94,7 +106,78 @@ enum ProjectIcon {
         {
             return rounded(own)
         }
+        if project.isAndroid {
+            return androidImage(side: 36)
+        }
         return image(for: project.kind)
+    }
+
+    /// Distinctive green Android robot badge inside Luros's standard squircle,
+    /// keeping Android apps clearly separated from iOS Apps and empty workspaces.
+    static func androidImage(side: CGFloat = 36) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        return UIGraphicsImageRenderer(bounds: bounds, format: format).image { ctx in
+            let cg = ctx.cgContext
+            let clip = UIBezierPath(roundedRect: bounds, cornerRadius: side * 0.2237)
+            clip.addClip()
+
+            let top = UIColor(red: 0.20, green: 0.78, blue: 0.45, alpha: 1.0).cgColor
+            let bottom = UIColor(red: 0.12, green: 0.62, blue: 0.34, alpha: 1.0).cgColor
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [top, bottom] as CFArray,
+                locations: [0.0, 1.0],
+            ) {
+                cg.drawLinearGradient(
+                    gradient,
+                    start: CGPoint(x: side * 0.5, y: 0),
+                    end: CGPoint(x: side * 0.5, y: side),
+                    options: [],
+                )
+            } else {
+                UIColor.systemGreen.setFill()
+                cg.fill(bounds)
+            }
+
+            // Minimalist Android head silhouette (semicircle dome + two antennae + eyes)
+            UIColor.white.setFill()
+            UIColor.white.setStroke()
+
+            let cx = side * 0.5
+            let domeRadius = side * 0.27
+            let baseY = side * 0.66
+            let dome = UIBezierPath(
+                arcCenter: CGPoint(x: cx, y: baseY),
+                radius: domeRadius,
+                startAngle: .pi,
+                endAngle: 0,
+                clockwise: true,
+            )
+            dome.close()
+            dome.fill()
+
+            let antenna = UIBezierPath()
+            antenna.lineWidth = max(1.5, side * 0.055)
+            antenna.lineCapStyle = .round
+            antenna.move(to: CGPoint(x: cx - domeRadius * 0.45, y: baseY - domeRadius * 0.82))
+            antenna.addLine(to: CGPoint(x: cx - domeRadius * 0.78, y: baseY - domeRadius * 1.28))
+            antenna.move(to: CGPoint(x: cx + domeRadius * 0.45, y: baseY - domeRadius * 0.82))
+            antenna.addLine(to: CGPoint(x: cx + domeRadius * 0.78, y: baseY - domeRadius * 1.28))
+            antenna.stroke()
+
+            let eyeRadius = max(1.1, side * 0.042)
+            let eyeY = baseY - domeRadius * 0.42
+            let eyeDX = domeRadius * 0.40
+            UIColor(red: 0.14, green: 0.66, blue: 0.36, alpha: 1.0).setFill()
+            UIBezierPath(
+                ovalIn: CGRect(x: cx - eyeDX - eyeRadius, y: eyeY - eyeRadius, width: eyeRadius * 2, height: eyeRadius * 2)
+            ).fill()
+            UIBezierPath(
+                ovalIn: CGRect(x: cx + eyeDX - eyeRadius, y: eyeY - eyeRadius, width: eyeRadius * 2, height: eyeRadius * 2)
+            ).fill()
+        }.withRenderingMode(.alwaysOriginal)
     }
 
     /// Decoded at the most it is drawn, the picker's 36 pt at 3x, never
@@ -139,6 +222,8 @@ enum ProjectIcon {
         {
             image = rounded(own)
             side = 24
+        } else if project.isAndroid {
+            return androidImage(side: 24)
         } else {
             guard let fallback = self.image(for: project.kind) else { return nil }
             image = fallback

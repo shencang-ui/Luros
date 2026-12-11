@@ -7,14 +7,14 @@ import LurosProtocol
 
 /// Standalone mobile plugin host daemon (`Luros --plugin-host`).
 ///
-/// Serves length-prefixed JSON-RPC 2.0 over a local Unix domain socket at
-/// `/tmp/com.fluoxetine.luros.<uid>/plugin-host.sock`, validating peer UID
+/// Serves length-prefixed JSON-RPC 2.0 over a local Unix domain socket in the
+/// app's control directory (`LurosControlDirectory`), validating peer UID
 /// (`mobile` or `root`) on every accepted connection.
 final class PluginHostServer: @unchecked Sendable {
     private let engine: PluginRuntimeEngine
     let nativeBridge = PluginNativeBridge()
+    private let home: String
     private let uid: UInt32
-    private let socketDir: String
     private let socketPath: String
     private let lockPath: String
     private var lockFD: Int32 = -1
@@ -25,10 +25,10 @@ final class PluginHostServer: @unchecked Sendable {
 
     init(engine: PluginRuntimeEngine = .shared) {
         self.engine = engine
+        self.home = RoothideRoot.mobileHome(for: Bundle.main.bundlePath)
         self.uid = geteuid()
-        self.socketDir = PluginPaths.socketDirectory(uid: uid)
-        self.socketPath = PluginPaths.socketPath(uid: uid)
-        self.lockPath = PluginPaths.lockPath(uid: uid)
+        self.socketPath = PluginPaths.socketPath(home: home, uid: uid)
+        self.lockPath = PluginPaths.lockPath(home: home, uid: uid)
     }
 
     func runForever() {
@@ -58,9 +58,8 @@ final class PluginHostServer: @unchecked Sendable {
     }
 
     private func acquireSingleInstanceLock() -> Bool {
-        try? FileManager.default.createDirectory(atPath: socketDir, withIntermediateDirectories: true)
-        chmod(socketDir, 0o700)
-        let fd = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard LurosControlDirectory.ensureDirectory(home: home, uid: uid) else { return false }
+        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { return false }
         if flock(fd, LOCK_EX | LOCK_NB) != 0 {
             close(fd)

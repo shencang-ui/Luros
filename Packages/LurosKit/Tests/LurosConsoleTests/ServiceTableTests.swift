@@ -56,6 +56,46 @@ final class ServiceTableTests: XCTestCase {
             return Row(reply: ack) { try await $0.environmentCancel(taskID: id) }
         case .developmentTools:
             return Row(reply: DevelopmentToolsResponse()) { _ = try await $0.developmentTools() }
+        case .androidStatus:
+            return Row(reply: AndroidStatusResponse(baseReady: false, ndkReady: false, components: [])) {
+                _ = try await $0.androidStatus()
+            }
+        case .androidCatalog:
+            return Row(reply: AndroidCatalogResponse(items: [])) { _ = try await $0.androidCatalog() }
+        case .androidInstall:
+            return Row(reply: handle) { _ = try await $0.androidInstall(componentIDs: ["base"]) }
+        case .androidRemove:
+            return Row(reply: handle) { _ = try await $0.androidRemove(componentIDs: ["ndk"]) }
+        case .androidSelfTest:
+            return Row(reply: handle) { _ = try await $0.androidSelfTest() }
+        case .androidDevices:
+            return Row(reply: AndroidDevicesResponse(devices: [])) { _ = try await $0.androidDevices() }
+        case .androidPair:
+            return Row(reply: AndroidADBCommandResponse(succeeded: true, output: "Paired")) {
+                _ = try await $0.androidPair(address: "192.168.1.2:37000", pairingCode: "123456")
+            }
+        case .androidConnect:
+            return Row(reply: AndroidADBCommandResponse(succeeded: true, output: "connected")) {
+                _ = try await $0.androidConnect(address: "192.168.1.2:5555")
+            }
+        case .androidInstallAPK:
+            return Row(reply: AndroidInstallAPKResponse(serial: "192.168.1.2:5555", output: "Success", launched: false)) {
+                _ = try await $0.androidInstallAPK(artifactID: "a")
+            }
+        case .androidLogcat:
+            return Row(reply: AndroidLogcatResponse(serial: "192.168.1.2:5555", text: "")) {
+                _ = try await $0.androidLogcat()
+            }
+        case .androidKeystoreList:
+            return Row(reply: AndroidKeystoreListResponse(keystores: [])) { _ = try await $0.androidKeystoreList() }
+        case .androidKeystoreCreate:
+            return Row(reply: AndroidKeystoreSummary(id: "release", alias: "release", relativePath: "keystores/release.jks", managed: true, createdAt: Date(timeIntervalSince1970: 0))) {
+                _ = try await $0.androidKeystoreCreate(id: "release", storePassword: "p", keyPassword: "p")
+            }
+        case .androidSetDefaults:
+            return Row(reply: AndroidStatusResponse(baseReady: true, ndkReady: false, components: [])) {
+                _ = try await $0.androidSetDefaults(["gradle": "8.7"])
+            }
         case .extensionList:
             return Row(reply: ExtensionListResponse()) { _ = try await $0.extensionList() }
         case .projectCreate:

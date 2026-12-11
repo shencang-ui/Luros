@@ -222,9 +222,13 @@ final class EnvironmentTaskController: TableController {
         }
         var sections: [(Section, [Row])] = []
         if showsStatusSummary {
-            sections.append((.summary, [
+            var rows: [Row] = [
                 .value(id: "status", title: String(localized: "Status"), value: statusTitle),
-            ]))
+            ]
+            if !finished, let detail = progress.detail, !detail.isEmpty {
+                rows.append(.value(id: "current", title: String(localized: "Current"), value: detail))
+            }
+            sections.append((.summary, rows))
         }
         if showsDownload {
             let amount: String

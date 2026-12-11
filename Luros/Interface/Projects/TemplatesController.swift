@@ -80,7 +80,10 @@ final class TemplatesController: TableController {
         guard let item = sections.first(where: { $0.id == id })?.extensionInfo else { return nil }
         let description = switch item.kind {
         case .workspace: String(localized: "Start with an empty workspace. No SDK or toolchain is required.")
-        case .app: String(localized: "Create UIKit apps with Objective-C or Swift.")
+        case .app:
+            item.id == "com.fluoxetine.luros.dev.android"
+                ? String(localized: "Create Android apps with Kotlin, Jetpack Compose, or NDK C++.")
+                : String(localized: "Create UIKit apps with Objective-C or Swift.")
         case .commandLineTool: String(localized: "Build tools that run in a terminal.")
         case .tweak: String(localized: "Customize apps and SpringBoard.")
         case .preferenceBundle: String(localized: "Add settings pages for your tweaks.")

@@ -17,16 +17,19 @@ public enum PluginPaths {
     public static let uiSlotsNotification = "com.fluoxetine.luros.plugins.ui-slots"
     public static let screenChangedNotification = "com.fluoxetine.luros.plugins.screen-changed"
 
-    public static func socketPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)/plugin-host.sock"
+    // The plugin host's socket and lock live in `LurosControlDirectory` inside
+    // mobile's home (`<jbroot>/var/mobile/.l.<uid>` on roothide,
+    // `/var/mobile/.l.<uid>` on rootless).
+    public static func socketPath(home: String? = nil, uid: UInt32 = WorkerRole.mobileUID) -> String {
+        LurosControlDirectory.entry(LurosControlDirectory.pluginHostSocketName, home: home, uid: uid)
     }
 
-    public static func lockPath(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)/plugin-host.lock"
+    public static func lockPath(home: String? = nil, uid: UInt32 = WorkerRole.mobileUID) -> String {
+        LurosControlDirectory.entry(LurosControlDirectory.pluginHostLockName, home: home, uid: uid)
     }
 
-    public static func socketDirectory(uid: UInt32 = 501) -> String {
-        "/tmp/com.fluoxetine.luros.\(uid)"
+    public static func socketDirectory(home: String? = nil, uid: UInt32 = WorkerRole.mobileUID) -> String {
+        LurosControlDirectory.path(home: home, uid: uid)
     }
 }
 
@@ -90,21 +93,28 @@ public struct PluginUIManifest: Codable, Sendable, Hashable {
     public var placement: [String]?
     public var title: String?
     public var localizedTitles: [String: String]?
+    public var presentation: String?
 
     public init(
         entry: String,
         placement: [String]? = nil,
         title: String? = nil,
-        localizedTitles: [String: String]? = nil
+        localizedTitles: [String: String]? = nil,
+        presentation: String? = nil
     ) {
         self.entry = entry
         self.placement = placement
         self.title = title
         self.localizedTitles = localizedTitles
+        self.presentation = presentation
     }
 
     public var showsInSidebar: Bool {
         placement?.contains("sidebar") == true
+    }
+
+    public var prefersFullScreen: Bool {
+        presentation?.lowercased() == "fullscreen"
     }
 }
 

@@ -58,7 +58,9 @@ final class PluginAppExecutorClient: @unchecked Sendable {
                 params: .object(["pluginID": .string(pluginID), "id": .string(subID), "payload": payload])
             )
             guard let data = try? JSONEncoder().encode(request) else { return }
-            _ = self.writeFrame(target, data)
+            if !self.writeFrame(target, data) {
+                shutdown(target, SHUT_RDWR)
+            }
         }
     }
 
@@ -99,6 +101,10 @@ final class PluginAppExecutorClient: @unchecked Sendable {
     private func openSocket() -> Int32? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
+        var one: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        var sendTimeout = timeval(tv_sec: 5, tv_usec: 0)
+        _ = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, socklen_t(MemoryLayout<timeval>.size))
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let utf8 = Array(socketPath.utf8)
@@ -155,7 +161,19 @@ final class PluginAppExecutorClient: @unchecked Sendable {
 
     private func reply(_ fd: Int32, _ response: PluginRPCResponse) {
         guard let data = try? response.encodedReply() else { return }
-        _ = writeFrame(fd, data)
+        // Never block the main actor on Unix socket I/O: if the plugin host stalls
+        // or drops the connection, a synchronous write here freezes the UI until
+        // the iOS watchdog (0x8badf00d) terminates the app.
+        eventQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let current = self.fd
+            self.lock.unlock()
+            guard current == fd else { return }
+            if !self.writeFrame(fd, data) {
+                shutdown(fd, SHUT_RDWR)
+            }
+        }
     }
 }
 
@@ -189,3 +207,4 @@ enum PluginNativeGrantPrompt {
         return controller
     }
 }
+

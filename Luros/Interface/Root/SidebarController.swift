@@ -357,10 +357,10 @@ final class SidebarController: UIViewController {
         )
         for record in sidebarPanels {
             sheet.addAction(UIAlertAction(title: record.manifest.localizedName(), style: .default) { [weak self] _ in
-                let panel = PluginWebPanelController(record: record) { prompt in
+                guard let self else { return }
+                PluginWebPanelController.present(record: record, from: self) { prompt in
                     NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
                 }
-                self?.presentPageAsFormSheet(panel)
             })
         }
         for item in dynamicItems {

@@ -98,7 +98,8 @@ public extension AgentToolName {
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings, .gitRemoteList,
              .gitBranches, .gitLog, .gitCommitDetail,
              .conversationList, .conversationRead, .toolchainList, .sdkList, .webSearch, .webFetch, .feedbackRead,
-             .todoList, .questionAsk, .runMode:
+             .todoList, .questionAsk, .runMode,
+             .androidStatus, .androidDevices, .androidLogcat:
             .readOnly
         // A push publishes commits with the user's credential; the author and
         // the credentials are the device's, for every project. A toolchain
@@ -121,7 +122,8 @@ public extension AgentToolName {
              .gitSetAuthor, .gitSaveCredential, .gitRemoveCredential, .gitCreateRepository, .gitCreateIssue,
              .gitIssue, .gitPullRequest,
              .toolchainSetup, .sdkImport, .toolchainSelfTest, .skillSave, .skillRemove, .feedbackSend, .projectDelete,
-             .packagePublish, .packageRelease, .feedbackEdit, .gitResetToRemote:
+             .packagePublish, .packageRelease, .feedbackEdit, .gitResetToRemote,
+             .androidPair, .androidConnect, .androidInstallAPK:
             .system
         }
     }
@@ -234,13 +236,19 @@ public extension AgentToolName {
         case .sdkImport: "Import an iPhoneOS SDK an enabled source offers (luros_sdk_list's available) onto this device: one branch is fetched, checked and registered. Asks the user in Strict mode. Then bind it with luros_project_set_environment."
         case .toolchainSelfTest: "Run a registered toolchain's self-test again: small programs are compiled, signed and run for each language and architecture, and the results recorded. A failure is reported, never unregistered."
         case .projectSetEnvironment: "Switch this project to a registered toolchain and/or SDK (ids from luros_toolchain_list and luros_sdk_list). The switch is checked first as projectCheck checks a project, and an incompatible pair, such as an SDK newer than the toolchain reads, is refused with that reason; then luros-project.json is rewritten with the registry's digests."
+        case .androidStatus: "Inspect the on-device Android toolchain (OpenJDK 17, Android SDK, Build-Tools, Gradle, Platform-Tools/ADB, and optional CMake/NDK r27d) and whether base and NDK builds are ready."
+        case .androidDevices: "List Android devices currently known to wireless ADB (serial, online state, model)."
+        case .androidPair: "Pair with an Android 11+ device over Wi-Fi using the host:port and 6-digit pairing code shown in Developer Options ▸ Wireless debugging."
+        case .androidConnect: "Connect wireless ADB to an Android device at host:port."
+        case .androidInstallAPK: "Install a built Android .apk (by artifact_id from luros_project_build or apk_path) onto a connected wireless-ADB Android device, optionally launching an Activity component."
+        case .androidLogcat: "Read recent logcat output from a connected wireless-ADB Android device (optionally filtering by tag:priority or clearing first)."
         }
     }
 
     var parameters: JSONValue {
         switch self {
         case .skillList, .templateList, .projectList, .gitStatus, .gitInit, .gitReadSettings, .toolchainList, .sdkList,
-             .gitRemoteList:
+             .gitRemoteList, .androidStatus, .androidDevices:
             Schema.object([:], required: [])
         case .gitIssue, .gitPullRequest:
             Schema.object([
@@ -345,6 +353,29 @@ public extension AgentToolName {
             Schema.object([
                 "toolchain_id": Schema.string("A registered toolchain's id; omit to keep the project's."),
                 "sdk_id": Schema.string("A registered SDK's id; omit to keep the project's."),
+            ], required: [])
+        case .androidPair:
+            Schema.object([
+                "address": Schema.string("Pairing host:port from Wireless debugging (e.g. 192.168.1.20:37123)."),
+                "pairing_code": Schema.string("6-digit Wi-Fi pairing code."),
+            ], required: ["address", "pairing_code"])
+        case .androidConnect:
+            Schema.object([
+                "address": Schema.string("Wireless ADB host:port (e.g. 192.168.1.20:5555)."),
+            ], required: ["address"])
+        case .androidInstallAPK:
+            Schema.object([
+                "artifact_id": Schema.string("Artifact ID of a built .apk from luros_project_build."),
+                "apk_path": Schema.string("Or path to an .apk file."),
+                "serial": Schema.string("Target device serial from luros_android_devices; omit to use the first online device."),
+                "launch_component": Schema.string("Optional Activity component to launch after install (e.g. com.example.app/.MainActivity)."),
+            ], required: [])
+        case .androidLogcat:
+            Schema.object([
+                "serial": Schema.string("Target device serial; omit to use the first online device."),
+                "filter_spec": Schema.string("Optional logcat filter spec (e.g. AndroidRuntime:E *:S)."),
+                "lines": Schema.integer("Maximum trailing lines to read (1 to 2000, default 200)."),
+                "clear_before_read": Schema.boolean("Clear logcat buffer before reading. Default false."),
             ], required: [])
         case .conversationStop:
             Schema.object([

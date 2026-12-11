@@ -402,13 +402,15 @@ enum ToolSymbol {
             "arrow.triangle.branch"
         case .projectBuild, .toolchainSelfTest:
             "hammer"
-        case .packageInstall, .packageRemove, .packageList, .packagePublish, .packageRelease, .packageConfirmLoaded:
+        case .packageInstall, .packageRemove, .packageList, .packagePublish, .packageRelease, .packageConfirmLoaded,
+             .androidInstallAPK:
             "shippingbox"
         case .conversationCompact:
             "arrow.down.right.and.arrow.up.left"
-        case .screenCapture, .screenReadTree, .screenInteract, .deviceRespring:
+        case .screenCapture, .screenReadTree, .screenInteract, .deviceRespring,
+             .androidDevices, .androidPair, .androidConnect:
             "iphone"
-        case .logRead:
+        case .logRead, .androidLogcat:
             "text.alignleft"
         case .crashList, .crashRead, .crashSymbolicate:
             "exclamationmark.triangle"
@@ -435,6 +437,7 @@ enum ToolSymbol {
              .projectCheckDistribution, .projectSetEnvironment:
             "square.grid.2x2"
         case .toolchainList, .sdkList, .toolchainSetup, .sdkImport, .sdkAnalyzeFramework,
+             .androidStatus,
              .sdkReadHeader:
             "gearshape.2"
         }

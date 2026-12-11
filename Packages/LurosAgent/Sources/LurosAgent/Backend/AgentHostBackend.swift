@@ -166,6 +166,18 @@ public protocol AgentHostBackend: Sendable {
     /// The session's project checked as if bound to these components:
     /// the binding with the registry's digests and its findings.
     func checkEnvironment(_ request: EnvironmentCheckToolRequest) async throws -> EnvironmentCheckToolResponse
+    /// On-device Android toolchain status (JDK 17, SDK, Build-Tools, Gradle, NDK/CMake).
+    func androidStatus(context: HostCallContext) async throws -> AndroidStatusResponse
+    /// Wireless-ADB Android devices reported by `adb devices -l`.
+    func androidDevices(context: HostCallContext) async throws -> AndroidDevicesResponse
+    /// Pairs with an Android 11+ wireless debugging endpoint (`adb pair`).
+    func androidPair(_ request: AndroidPairRequest, context: HostCallContext) async throws -> AndroidADBCommandResponse
+    /// Connects to a wireless ADB endpoint (`adb connect`).
+    func androidConnect(_ request: AndroidConnectRequest, context: HostCallContext) async throws -> AndroidADBCommandResponse
+    /// Installs an APK artifact or path onto a connected Android device via wireless ADB.
+    func androidInstallAPK(_ request: AndroidInstallAPKRequest, context: HostCallContext) async throws -> AndroidInstallAPKResponse
+    /// Reads recent `adb logcat` lines from a connected Android device.
+    func androidLogcat(_ request: AndroidLogcatRequest, context: HostCallContext) async throws -> AndroidLogcatResponse
     /// A public issue on Luros's own repository with the user's GitHub
     /// sign-in; the host checks it was approved.
     func sendFeedback(_ request: FeedbackToolRequest) async throws -> FeedbackToolResponse
@@ -265,6 +277,30 @@ public extension AgentHostBackend {
 
     func checkEnvironment(_: EnvironmentCheckToolRequest) async throws -> EnvironmentCheckToolResponse {
         throw ToolDeniedError(message: "project checks are not available here")
+    }
+
+    func androidStatus(context _: HostCallContext) async throws -> AndroidStatusResponse {
+        throw ToolDeniedError(message: "Android environment status is not available here")
+    }
+
+    func androidDevices(context _: HostCallContext) async throws -> AndroidDevicesResponse {
+        throw ToolDeniedError(message: "wireless ADB is not available here")
+    }
+
+    func androidPair(_: AndroidPairRequest, context _: HostCallContext) async throws -> AndroidADBCommandResponse {
+        throw ToolDeniedError(message: "wireless ADB pairing is not available here")
+    }
+
+    func androidConnect(_: AndroidConnectRequest, context _: HostCallContext) async throws -> AndroidADBCommandResponse {
+        throw ToolDeniedError(message: "wireless ADB connect is not available here")
+    }
+
+    func androidInstallAPK(_: AndroidInstallAPKRequest, context _: HostCallContext) async throws -> AndroidInstallAPKResponse {
+        throw ToolDeniedError(message: "wireless APK installation is not available here")
+    }
+
+    func androidLogcat(_: AndroidLogcatRequest, context _: HostCallContext) async throws -> AndroidLogcatResponse {
+        throw ToolDeniedError(message: "Android logcat is not available here")
     }
 
     func sendFeedback(_: FeedbackToolRequest) async throws -> FeedbackToolResponse {

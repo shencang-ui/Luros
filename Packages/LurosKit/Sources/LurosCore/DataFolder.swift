@@ -124,6 +124,49 @@ public struct DataFolder: Sendable, Equatable {
         folder("WeChatChannel")
     }
 
+    /// `Android/`: on-device Android development runtime (OpenJDK 17, Android
+    /// SDK/Build-Tools/Platform-Tools/NDK/CMake, Gradle, shared Gradle cache,
+    /// and managed Release keystores). Kept in mobile's data folder so Gradle
+    /// and sdkmanager remain writable without root bridge involvement.
+    public var android: URL {
+        folder("Android")
+    }
+
+    /// `Android/registry.json`, installed Android components and settings.
+    public var androidRegistry: URL {
+        android.appendingPathComponent("registry.json")
+    }
+
+    /// `Android/jobs/`, resumable download and setup records.
+    public var androidJobs: URL {
+        android.appendingPathComponent("jobs", isDirectory: true)
+    }
+
+    /// `Android/jdk/`, on-device OpenJDK runtimes.
+    public var androidJDK: URL {
+        android.appendingPathComponent("jdk", isDirectory: true)
+    }
+
+    /// `Android/sdk/`, standard `ANDROID_HOME` layout.
+    public var androidSDK: URL {
+        android.appendingPathComponent("sdk", isDirectory: true)
+    }
+
+    /// `Android/gradle/`, installed Gradle distributions.
+    public var androidGradle: URL {
+        android.appendingPathComponent("gradle", isDirectory: true)
+    }
+
+    /// `Android/gradle-home/`, shared `GRADLE_USER_HOME` dependency cache.
+    public var androidGradleHome: URL {
+        android.appendingPathComponent("gradle-home", isDirectory: true)
+    }
+
+    /// `Android/keystores/`, managed and imported Android release keystores.
+    public var androidKeystores: URL {
+        android.appendingPathComponent("keystores", isDirectory: true)
+    }
+
     /// The directory of the project named `name`, or nil when the name breaks
     /// `ProjectName`'s rules.
     public func project(named name: String) -> URL? {

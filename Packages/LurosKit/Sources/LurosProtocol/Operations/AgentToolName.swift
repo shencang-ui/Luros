@@ -113,6 +113,12 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case sdkImport = "luros_sdk_import"
     case toolchainSelfTest = "luros_toolchain_self_test"
     case projectSetEnvironment = "luros_project_set_environment"
+    case androidStatus = "luros_android_status"
+    case androidDevices = "luros_android_devices"
+    case androidPair = "luros_android_pair"
+    case androidConnect = "luros_android_connect"
+    case androidInstallAPK = "luros_android_install_apk"
+    case androidLogcat = "luros_android_logcat"
 }
 
 public extension AgentToolName {

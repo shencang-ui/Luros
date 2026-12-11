@@ -143,6 +143,7 @@ struct SkillAndPromptTests {
         // The device's hard-won rules each have a skill.
         for name in ["luros-tweak-development", "luros-bootstrap-paths", "luros-tweak-runtime", "luros-preference-bundle",
                      "luros-project-description", "luros-external-build", "luros-packaging-and-install",
+                     "luros-android-development",
                      "luros-package-dependencies", "luros-crash-triage", "luros-icli", "luros-frida-debugging",
                      "luros-device-executables", "luros-package-depiction", "luros-github-actions"]
         {

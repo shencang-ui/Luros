@@ -142,6 +142,7 @@
 		AA0000000000000000000016 /* Exceptions for "Shared" folder in "Luros" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				AndroidRuntimeShim/wx_jit.c,
 				XPCShim/module.modulemap,
 				XPCShim/shim.h,
 			);
@@ -150,6 +151,7 @@
 		AA0000000000000000000017 /* Exceptions for "Shared" folder in "Lurosd" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				AndroidRuntimeShim/wx_jit.c,
 				XPCShim/module.modulemap,
 				XPCShim/shim.h,
 			);

@@ -1,3 +1,4 @@
+import Darwin
 import LurosCore
 import LurosProtocol
 import UIKit
@@ -26,7 +27,7 @@ final class ProjectDistributionController: TableController {
     }
 
     private enum Row: Hashable {
-        case project, obfuscation(BuildConfiguration), package(BuildBootstrap), publish, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), issue(Int), prepare, unavailable
+        case project, platform, obfuscation(BuildConfiguration), androidPerformance, androidSigning, package(BuildBootstrap), apk(BuildConfiguration), publish, target(BuildBootstrap), configuration(BuildConfiguration), checking, ready, blocker(Int), configureSigning, issue(Int), prepare, unavailable
     }
 
     private struct RowContent: Equatable {
@@ -55,11 +56,29 @@ final class ProjectDistributionController: TableController {
     /// Whether the description builds one app as an `.ipa`; read with the
     /// manifest, so the page offers no target for one.
     private var isIPA = false
+    /// Both `.ipa` and Android Gradle projects choose Debug or Release rather
+    /// than an iOS jailbreak bootstrap (`roothide` / `rootless`).
+    private var choosesConfiguration: Bool {
+        isIPA || method == .gradle
+    }
     /// Nil until the manifest is read; one that cannot build takes the
     /// targets away.
     private var method: ProjectBuildMethod?
+    private var androidKeystoreID: String?
+    private var hasOwnAndroidReleaseSigning = false
+    private var androidKeystores: [AndroidKeystoreSummary] = []
+    private var androidPerformanceProfile: AndroidBuildPerformanceProfile = .balanced
+    private var isUpdatingPerformanceProfile = false
     /// The check's errors: the build would stop at them.
     private var blockers: [ProjectDiagnostic] = []
+    /// Errors relevant to the currently selected configuration (Debug APK builds
+    /// use Gradle's built-in debug keystore and never block on Release signing).
+    private var activeBlockers: [ProjectDiagnostic] {
+        if method == .gradle, selectedConfiguration == .debug {
+            return blockers.filter { $0.code != "android.signing.missing" }
+        }
+        return blockers
+    }
     private var issues: [ProjectDiagnostic] = []
     @objc private dynamic var checking = true
     @objc private dynamic var showsChecking = false
@@ -70,6 +89,8 @@ final class ProjectDistributionController: TableController {
     /// The release packages builds left, per target, read again each time
     /// the page appears; the ones picked to publish, by artifact.
     private var packages: [BuildBootstrap: DistributionPackage] = [:]
+    /// Built Android APKs (Release and Debug) already on disk in `Builds/`.
+    private var androidAPKs: [BuildConfiguration: DistributionAPK] = [:]
     @objc private dynamic var selectedPackages: Set<String> = []
     private var packageReader: Task<Void, Never>?
     /// While a package is read back to be shared or published.
@@ -104,24 +125,32 @@ final class ProjectDistributionController: TableController {
             self?.configure(cell, value: content)
             return cell
         }
-        dataSource.headerTitle = { section in
+        dataSource.headerTitle = { [weak self] section in
             switch section {
             case .project: nil
-            case .packages: String(localized: "Packages")
-            case .target: String(localized: "Target")
+            case .packages:
+                self?.method == .gradle
+                    ? String(localized: "Built APKs")
+                    : String(localized: "Packages")
+            case .target:
+                self?.choosesConfiguration == true
+                    ? String(localized: "Build Configuration")
+                    : String(localized: "Target")
             case .readiness: String(localized: "Before Distributing")
             }
         }
         dataSource.footerTitle = { [weak self] section in
             switch section {
             case .packages:
-                String(localized: "Publish the selected packages to your package repository together, or share one. Each is the file its build made, unchanged.")
+                self?.method == .gradle
+                    ? String(localized: "Share an .apk or install it on a connected Android device over Wireless ADB without rebuilding.")
+                    : String(localized: "Publish the selected packages to your package repository together, or share one. Each is the file its build made, unchanged.")
             case .target:
-                self?.isIPA == true
+                self?.choosesConfiguration == true
                     ? String(localized: "Choose Debug or Release, then tap “Build”.")
                     : String(localized: "Choose one target, then tap “Build”. To build the other target, come back and build again.")
             case .readiness:
-                self?.blockers.isEmpty == false
+                self?.activeBlockers.isEmpty == false
                     ? String(localized: "Fix these before building.")
                     : self?.issues.isEmpty == false
                     ? String(localized: "These are suggestions. You can still build the package.")
@@ -159,6 +188,9 @@ final class ProjectDistributionController: TableController {
                 selectedPackages.insert(package.artifactID)
             }
             updateRows()
+        case let .apk(configuration):
+            guard let apk = androidAPKs[configuration] else { return }
+            presentAPKActions(apk, at: indexPath)
         case .publish:
             publish()
         case let .target(target) where target != selectedTarget:
@@ -172,6 +204,11 @@ final class ProjectDistributionController: TableController {
                 ProjectObfuscationController(projectName: projectName, configuration: configuration),
                 animated: true,
             )
+        case .androidPerformance:
+            guard !isUpdatingPerformanceProfile else { return }
+            presentAndroidPerformancePicker(at: indexPath)
+        case .androidSigning, .configureSigning:
+            presentAndroidSigningPicker(at: indexPath)
         case .prepare:
             prepare()
         default:
@@ -183,7 +220,7 @@ final class ProjectDistributionController: TableController {
 
     private func configure(_ cell: UITableViewCell, value: RowContent) {
         var content: UIListContentConfiguration = switch value.row {
-        case .project: .valueCell()
+        case .project, .platform: .valueCell()
         case .ready, .issue: .explanatoryCell()
         default: .stackedValueCell()
         }
@@ -197,8 +234,21 @@ final class ProjectDistributionController: TableController {
         cell.accessibilityTraits = .staticText
         cell.accessibilityCustomActions = nil
         switch value.row {
-        case .project:
+        case .project, .platform:
             break
+        case let .apk(configuration):
+            content.image = UIImage(systemName: "shippingbox.fill")
+            content.imageProperties.tintColor = .systemGreen
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
+            cell.accessoryView = shareAPKButton(for: configuration)
+            cell.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: String(localized: "Share .apk")) { [weak self, weak cell] _ in
+                    guard let self, let cell else { return false }
+                    shareAPK(configuration, from: cell)
+                    return true
+                },
+            ]
         case let .package(target):
             content.image = UIImage(systemName: value.selected ? "checkmark.circle.fill" : "circle")
             content.imageProperties.tintColor = value.selected ? .tintColor : .tertiaryLabel
@@ -226,6 +276,24 @@ final class ProjectDistributionController: TableController {
             content.imageProperties.tintColor = value.selected ? .tintColor : .tertiaryLabel
             cell.selectionStyle = value.enabled ? .default : .none
             cell.accessibilityTraits = value.enabled ? .button : [.button, .notEnabled]
+        case .androidPerformance:
+            content.image = UIImage(systemName: "speedometer")
+            content.imageProperties.tintColor = value.enabled ? .tintColor : .tertiaryLabel
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = value.enabled ? .default : .none
+            cell.accessibilityTraits = value.enabled ? .button : [.button, .notEnabled]
+        case .androidSigning:
+            content.image = UIImage(systemName: value.selected ? "key.fill" : "key")
+            content.imageProperties.tintColor = value.selected ? .systemGreen : .systemOrange
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
+        case .configureSigning:
+            content.textProperties.color = .tintColor
+            content.image = UIImage(systemName: "key")
+            content.imageProperties.tintColor = .tintColor
+            cell.selectionStyle = .default
+            cell.accessibilityTraits = .button
         case .checking:
             let spinner = UIActivityIndicatorView(style: .medium)
             spinner.startAnimating()
@@ -256,6 +324,19 @@ final class ProjectDistributionController: TableController {
         cell.accessibilityValue = value.spokenValue
     }
 
+    /// The Share button at an Android APK row's trailing edge.
+    private func shareAPKButton(for configuration: BuildConfiguration) -> UIButton {
+        let button = UIButton(type: .system)
+        button.setImage(UIImage(systemName: "square.and.arrow.up"), for: .normal)
+        button.accessibilityLabel = String(localized: "Share .apk")
+        button.sizeToFit()
+        button.addAction(UIAction { [weak self, weak button] _ in
+            guard let self, let button else { return }
+            shareAPK(configuration, from: button)
+        }, for: .touchUpInside)
+        return button
+    }
+
     /// The Share button at a package row's trailing edge.
     private func shareButton(for target: BuildBootstrap) -> UIButton {
         let button = UIButton(type: .system)
@@ -271,6 +352,7 @@ final class ProjectDistributionController: TableController {
 
     @objc private dynamic func updateRows() {
         let canBuild = method?.canBuild ?? true
+        let effectiveBlockers = activeBlockers
         var readiness: [RowContent]
         if let blocker = method?.blocker {
             readiness = [RowContent(row: .unavailable, text: blocker)]
@@ -280,7 +362,7 @@ final class ProjectDistributionController: TableController {
             readiness = []
         } else if let checkFailure {
             readiness = [RowContent(row: .unavailable, text: checkFailure)]
-        } else if blockers.isEmpty, issues.isEmpty {
+        } else if effectiveBlockers.isEmpty, issues.isEmpty {
             readiness = [RowContent(
                 row: .ready,
                 text: String(localized: "Ready to distribute"),
@@ -289,8 +371,14 @@ final class ProjectDistributionController: TableController {
                     : nil,
             )]
         } else {
-            readiness = blockers.indices.map { index in
-                RowContent(row: .blocker(index), text: blockers[index].message)
+            readiness = effectiveBlockers.indices.map { index in
+                RowContent(row: .blocker(index), text: effectiveBlockers[index].message)
+            }
+            if method == .gradle, effectiveBlockers.contains(where: { $0.code == "android.signing.missing" }) {
+                readiness.append(RowContent(
+                    row: .configureSigning,
+                    text: String(localized: "Select or Create Release Keystore…"),
+                ))
             }
             readiness += issues.indices.map { index in
                 RowContent(
@@ -306,6 +394,22 @@ final class ProjectDistributionController: TableController {
         var projectRows: [RowContent] = [
             RowContent(row: .project, text: String(localized: "Project"), secondaryText: displayName ?? projectName),
         ]
+        if method == .gradle {
+            projectRows.append(RowContent(
+                row: .platform,
+                text: String(localized: "Platform"),
+                secondaryText: "Android (.apk)",
+            ))
+            let performanceText = Self.performanceTitle(for: androidPerformanceProfile)
+            projectRows.append(RowContent(
+                row: .androidPerformance,
+                text: String(localized: "Build Performance"),
+                secondaryText: performanceText,
+                spokenText: String(localized: "Build Performance"),
+                spokenValue: performanceText,
+                enabled: !isUpdatingPerformanceProfile,
+            ))
+        }
         if method == .description {
             // The switch writes the configuration the page will build: an .ipa
             // project builds the configuration chosen below it, a package Release.
@@ -319,27 +423,70 @@ final class ProjectDistributionController: TableController {
                 spokenValue: obfuscationState,
                 selected: obfuscationOn,
             ))
+        } else if method == .gradle, selectedConfiguration == .release {
+            let signingValue: String
+            let signingReady: Bool
+            if let keystoreID = androidKeystoreID, !keystoreID.isEmpty,
+               !effectiveBlockers.contains(where: { $0.code == "android.signing.missing" })
+            {
+                signingValue = keystoreID
+                signingReady = true
+            } else if hasOwnAndroidReleaseSigning {
+                signingValue = String(localized: "Project Gradle Config")
+                signingReady = true
+            } else {
+                signingValue = String(localized: "Not Configured")
+                signingReady = false
+            }
+            projectRows.append(RowContent(
+                row: .androidSigning,
+                text: String(localized: "Signing Keystore"),
+                secondaryText: signingValue,
+                spokenValue: signingValue,
+                selected: signingReady,
+            ))
         }
         var sections: [(Section, [RowContent])] = [(.project, projectRows)]
-        let listed = BuildBootstrap.allCases.compactMap { packages[$0] }
-        if !listed.isEmpty {
-            let rows = listed.map { package in
-                let state = package.state.title
-                return RowContent(
-                    row: .package(package.bootstrap),
-                    text: package.bootstrap.rawValue,
-                    secondaryText: "\(package.version) · \(state)",
-                    spokenText: "\(package.bootstrap.rawValue), \(package.version)",
-                    spokenValue: state,
-                    selected: selectedPackages.contains(package.artifactID),
-                )
+        if method == .gradle {
+            let builtAPKs = [BuildConfiguration.release, .debug].compactMap { androidAPKs[$0] }
+            if !builtAPKs.isEmpty {
+                let rows = builtAPKs.map { apk in
+                    let title = apk.configuration == .release
+                        ? String(localized: "Release APK")
+                        : String(localized: "Debug APK")
+                    let sizeText = ByteCountFormatter.string(fromByteCount: apk.byteCount, countStyle: .file)
+                    let state = apk.state.title
+                    return RowContent(
+                        row: .apk(apk.configuration),
+                        text: title,
+                        secondaryText: "\(apk.version) · \(sizeText) · \(state)",
+                        spokenText: "\(title), \(apk.version), \(sizeText)",
+                        spokenValue: state,
+                    )
+                }
+                sections.append((.packages, rows))
             }
-            let canPublish = !isPreparingPackage && listed.contains { selectedPackages.contains($0.artifactID) }
-            let publish = RowContent(row: .publish, text: String(localized: "Publish to Repository"), enabled: canPublish)
-            sections.append((.packages, rows + [publish]))
+        } else {
+            let listed = BuildBootstrap.allCases.compactMap { packages[$0] }
+            if !listed.isEmpty {
+                let rows = listed.map { package in
+                    let state = package.state.title
+                    return RowContent(
+                        row: .package(package.bootstrap),
+                        text: package.bootstrap.rawValue,
+                        secondaryText: "\(package.version) · \(state)",
+                        spokenText: "\(package.bootstrap.rawValue), \(package.version)",
+                        spokenValue: state,
+                        selected: selectedPackages.contains(package.artifactID),
+                    )
+                }
+                let canPublish = !isPreparingPackage && listed.contains { selectedPackages.contains($0.artifactID) }
+                let publish = RowContent(row: .publish, text: String(localized: "Publish to Repository"), enabled: canPublish)
+                sections.append((.packages, rows + [publish]))
+            }
         }
-        if canBuild {
-            sections.append((.target, isIPA
+        if method != nil, canBuild {
+            sections.append((.target, choosesConfiguration
                 ? [BuildConfiguration.debug, .release].map { configuration in
                     RowContent(
                         row: .configuration(configuration),
@@ -355,7 +502,7 @@ final class ProjectDistributionController: TableController {
             sections.append((.readiness, readiness))
         }
         dataSource.update(sections, reconfigure: true)
-        navigationItem.rightBarButtonItem?.isEnabled = canBuild && blockers.isEmpty && !checking
+        navigationItem.rightBarButtonItem?.isEnabled = canBuild && effectiveBlockers.isEmpty && !checking
             && checkFailure == nil && selectedTarget != nil
     }
 
@@ -394,6 +541,16 @@ final class ProjectDistributionController: TableController {
                 method = project.method
                 isIPA = project.isIPA
                 obfuscationEnabled = project.obfuscation
+                androidKeystoreID = project.androidKeystoreID
+                hasOwnAndroidReleaseSigning = project.hasOwnAndroidReleaseSigning
+                if project.method == .gradle {
+                    async let keystores = try? LurosService.app.androidKeystoreList().keystores
+                    async let androidStatus = try? LurosService.app.androidStatus()
+                    androidKeystores = await keystores ?? []
+                    if let profile = await androidStatus?.buildPerformanceProfile {
+                        androidPerformanceProfile = profile
+                    }
+                }
                 guard project.method.canBuild else {
                     blockers = []
                     issues = []
@@ -430,18 +587,29 @@ final class ProjectDistributionController: TableController {
         packageReader = Task { [weak self] in
             guard let self else { return }
             var found: [BuildBootstrap: DistributionPackage] = [:]
+            var foundAPKs: [BuildConfiguration: DistributionAPK] = [:]
+            var resolvedMethod: ProjectBuildMethod?
             if let project = try? await DistributionProject.resolve(named: projectName), project.method.canBuild {
+                resolvedMethod = project.method
                 isIPA = project.isIPA
-                // the link needs no network; a failure leaves every package unpublished
-                let linked = try? await LurosService.app.distributionRepositoryList(repositories: false).linked
-                found = await DistributionPackages.newest(
-                    projectID: project.id,
-                    package: project.package,
-                    isWorkspace: project.method == .script,
-                    repository: linked,
-                )
+                if project.method == .gradle {
+                    foundAPKs = await DistributionPackages.newestAPKs(projectID: project.id)
+                } else {
+                    // the link needs no network; a failure leaves every package unpublished
+                    let linked = try? await LurosService.app.distributionRepositoryList(repositories: false).linked
+                    found = await DistributionPackages.newest(
+                        projectID: project.id,
+                        package: project.package,
+                        isWorkspace: project.method == .script,
+                        repository: linked,
+                    )
+                }
             }
             guard !Task.isCancelled else { return }
+            if let resolvedMethod, method == nil {
+                method = resolvedMethod
+            }
+            androidAPKs = foundAPKs
             show(found)
         }
     }
@@ -457,6 +625,115 @@ final class ProjectDistributionController: TableController {
         }.map(\.artifactID))
         packages = found
         updateRows()
+    }
+
+    private func shareAPK(_ configuration: BuildConfiguration, from anchor: UIView) {
+        guard let apk = androidAPKs[configuration], !isPreparingPackage, presentedViewController == nil else { return }
+        isPreparingPackage = true
+        Task { [weak self] in
+            guard let self else { return }
+            await DistributionPublishing.share(apk.item, from: self, anchor: anchor) { [weak self] in
+                self?.updateRows()
+            }
+            isPreparingPackage = false
+        }
+    }
+
+    private func presentAPKActions(_ apk: DistributionAPK, at indexPath: IndexPath) {
+        let title = apk.configuration == .release
+            ? String(localized: "Release APK")
+            : String(localized: "Debug APK")
+        let sizeText = ByteCountFormatter.string(fromByteCount: apk.byteCount, countStyle: .file)
+        let sheet = UIAlertController(
+            title: title,
+            message: "\(apk.file.lastPathComponent)\n\(apk.packageID) · \(apk.version) · \(sizeText)",
+            preferredStyle: .actionSheet,
+        )
+        sheet.addAction(UIAlertAction(title: String(localized: "Share .apk"), style: .default) { [weak self] _ in
+            guard let self, let cell = tableView.cellForRow(at: indexPath) else { return }
+            shareAPK(apk.configuration, from: cell)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Install via Wireless ADB"), style: .default) { [weak self] _ in
+            self?.installAPKViaADB(apk, at: indexPath)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func installAPKViaADB(_ apk: DistributionAPK, at indexPath: IndexPath) {
+        guard !isPreparingPackage else { return }
+        isPreparingPackage = true
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let response = try await LurosService.app.androidDevices()
+                let online = response.devices.filter { $0.state == "device" }
+                isPreparingPackage = false
+                if online.isEmpty {
+                    let alert = UIAlertController(
+                        title: String(localized: "No Android Device Connected"),
+                        message: String(localized: "Connect a device over Wireless ADB in Settings ▸ Environment ▸ Android first."),
+                        preferredStyle: .alert,
+                    )
+                    alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+                    alert.addAction(UIAlertAction(title: String(localized: "Open Android Settings"), style: .default) { [weak self] _ in
+                        self?.navigationController?.pushViewController(AndroidEnvironmentController(), animated: true)
+                    })
+                    present(alert, animated: true)
+                } else if online.count == 1, let only = online.first {
+                    runADBInstall(apk: apk, serial: only.serial)
+                } else {
+                    let picker = UIAlertController(
+                        title: String(localized: "Choose an Android Device"),
+                        message: nil,
+                        preferredStyle: .actionSheet,
+                    )
+                    for device in online {
+                        let label = device.model.map { "\($0) (\(device.serial))" } ?? device.serial
+                        picker.addAction(UIAlertAction(title: label, style: .default) { [weak self] _ in
+                            self?.runADBInstall(apk: apk, serial: device.serial)
+                        })
+                    }
+                    picker.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+                    if let pop = picker.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+                        pop.sourceView = cell
+                        pop.sourceRect = cell.bounds
+                    }
+                    present(picker, animated: true)
+                }
+            } catch {
+                isPreparingPackage = false
+                presentNotice(title: "Wireless ADB Install Failed", message: error.readableMessage)
+            }
+        }
+    }
+
+    private func runADBInstall(apk: DistributionAPK, serial: String) {
+        isPreparingPackage = true
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await LurosService.app.androidInstallAPK(
+                    serial: serial,
+                    artifactID: apk.artifactID,
+                )
+                isPreparingPackage = false
+                let alert = UIAlertController(
+                    title: String(localized: "Installed on Android"),
+                    message: "\(result.serial)\n\(result.output)",
+                    preferredStyle: .alert,
+                )
+                alert.addAction(UIAlertAction(title: String(localized: "Close"), style: .default))
+                present(alert, animated: true)
+            } catch {
+                isPreparingPackage = false
+                presentNotice(title: "Wireless ADB Install Failed", message: error.readableMessage)
+            }
+        }
     }
 
     private func share(_ target: BuildBootstrap, from anchor: UIView) {
@@ -488,7 +765,7 @@ final class ProjectDistributionController: TableController {
     // MARK: - Actions
 
     @objc private dynamic func build() {
-        guard !checking, checkFailure == nil, let target = selectedTarget, let method, method.canBuild, blockers.isEmpty else { return }
+        guard !checking, checkFailure == nil, let target = selectedTarget, let method, method.canBuild, activeBlockers.isEmpty else { return }
         let open = { [weak self] in
             guard let self else { return }
             navigationController?.pushViewController(
@@ -520,12 +797,209 @@ final class ProjectDistributionController: TableController {
         guard !checking, let onPrepare else { return }
         let prompt = if method == .script {
             String(localized: "Prepare this workspace for distribution: run luros_project_check_distribution and fix everything it lists, and make sure its build script writes a release package for each target when LUROS_CONFIGURATION is release, with the package’s real name, identifier, author and a new version. Then tell me what you changed. Do not build yet.")
+        } else if method == .gradle {
+            String(localized: "Prepare this Android project for distribution: check luros_android_status, fix any Gradle or signing issues reported by project check, then tell me what you changed. Do not build yet.")
         } else if let target = selectedTarget, !isIPA {
             String(localized: "Prepare this project for distribution to \(target.rawValue): run luros_project_check_distribution, fix everything it lists (the package’s name, description, author and version, its identifiers, and the app’s icon if it has one), then tell me what you changed. Do not build yet.")
         } else {
             String(localized: "Prepare this project for distribution: run luros_project_check_distribution, fix everything it lists (the package’s name, description, author and version, its identifiers, and the app’s icon if it has one), then tell me what you changed. Do not build yet.")
         }
         dismiss(animated: true) { onPrepare(prompt) }
+    }
+
+    // MARK: - Android Build Performance
+
+    private static func performanceTitle(for profile: AndroidBuildPerformanceProfile) -> String {
+        switch profile {
+        case .conservative: String(localized: "Conservative")
+        case .balanced: String(localized: "Balanced")
+        case .fast: String(localized: "Fast")
+        }
+    }
+
+    private func presentAndroidPerformancePicker(at indexPath: IndexPath) {
+        let current = androidPerformanceProfile
+        let sheet = UIAlertController(
+            title: String(localized: "Build Performance"),
+            message: String(localized: "Balances Gradle/R8 speed against iOS stability. Release builds with R8 automatically reserve an extra CPU core and limit parallel workers."),
+            preferredStyle: .actionSheet,
+        )
+        let choices: [(AndroidBuildPerformanceProfile, String)] = [
+            (.balanced, String(localized: "Balanced (Recommended)")),
+            (.conservative, String(localized: "Conservative (Lowest Heat & RAM)")),
+            (.fast, String(localized: "Fast (Higher CPU & RAM)")),
+        ]
+        for (profile, label) in choices {
+            let title = profile == current ? "\(label) ✓" : label
+            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.saveAndroidPerformanceProfile(profile)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func saveAndroidPerformanceProfile(_ profile: AndroidBuildPerformanceProfile) {
+        guard profile != androidPerformanceProfile, !isUpdatingPerformanceProfile else { return }
+        isUpdatingPerformanceProfile = true
+        updateRows()
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let updated = try await LurosService.app.androidSetDefaults(buildPerformanceProfile: profile)
+                androidPerformanceProfile = updated.buildPerformanceProfile ?? profile
+                isUpdatingPerformanceProfile = false
+                updateRows()
+            } catch {
+                isUpdatingPerformanceProfile = false
+                updateRows()
+                presentNotice(title: "Unable to Update Setting", message: error.readableMessage)
+            }
+        }
+    }
+
+    // MARK: - Android Release Signing
+
+    private func presentAndroidSigningPicker(at indexPath: IndexPath) {
+        let sheet = UIAlertController(
+            title: String(localized: "Release Signing Keystore"),
+            message: androidKeystores.isEmpty
+                ? String(localized: "No Release Keystore exists yet. Create one now to sign Release APKs.")
+                : String(localized: "Choose a managed keystore for Release APK builds, or create a new one."),
+            preferredStyle: .actionSheet,
+        )
+        for ks in androidKeystores {
+            let selectedMark = ks.id == androidKeystoreID ? " ✓" : ""
+            sheet.addAction(UIAlertAction(title: "\(ks.id) (\(ks.alias))\(selectedMark)", style: .default) { [weak self] _ in
+                self?.selectAndroidKeystore(ks)
+            })
+        }
+        if hasOwnAndroidReleaseSigning, androidKeystoreID != nil {
+            sheet.addAction(UIAlertAction(title: String(localized: "Use Project Gradle Signing"), style: .default) { [weak self] _ in
+                self?.bindAndroidKeystoreID(nil)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: String(localized: "Create Release Keystore…"), style: .default) { [weak self] _ in
+            self?.promptCreateAndroidKeystore()
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Android Environment Settings…"), style: .default) { [weak self] _ in
+            self?.navigationController?.pushViewController(AndroidEnvironmentController(), animated: true)
+        })
+        sheet.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        if let pop = sheet.popoverPresentationController, let cell = tableView.cellForRow(at: indexPath) {
+            pop.sourceView = cell
+            pop.sourceRect = cell.bounds
+        }
+        present(sheet, animated: true)
+    }
+
+    private func selectAndroidKeystore(_ ks: AndroidKeystoreSummary) {
+        let secretURL = DataFolder.app.androidKeystores.appendingPathComponent("\(ks.id).signing.json")
+        if FileManager.default.fileExists(atPath: secretURL.path) {
+            bindAndroidKeystoreID(ks.id)
+            return
+        }
+        // Keystore was created before credential persistence was added; ask once
+        // for its password and store it in 0600 Android/keystores/<id>.signing.json.
+        let alert = UIAlertController(
+            title: ks.id,
+            message: String(localized: "Enter the password for keystore “\(ks.id)” (alias \(ks.alias)). It will be saved privately outside your project."),
+            preferredStyle: .alert,
+        )
+        alert.addTextField {
+            $0.placeholder = String(localized: "Keystore password")
+            $0.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Save & Select"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            let pass = alert.textFields?[0].text ?? ""
+            guard !pass.isEmpty else { return }
+            do {
+                try Self.saveKeystoreSecret(id: ks.id, alias: ks.alias, password: pass)
+                self.bindAndroidKeystoreID(ks.id)
+            } catch {
+                self.presentNotice(title: "Unable to Save Credentials", message: error.readableMessage)
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func promptCreateAndroidKeystore() {
+        let alert = UIAlertController(
+            title: String(localized: "Create Release Keystore"),
+            message: String(localized: "Generates a local RSA-2048 keystore stored privately under Android/keystores/ and selects it for this project."),
+            preferredStyle: .alert,
+        )
+        alert.addTextField { $0.placeholder = "release" }
+        alert.addTextField {
+            $0.placeholder = String(localized: "Password (at least 6 characters)")
+            $0.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Create"), style: .default) { [weak self] _ in
+            guard let self else { return }
+            let rawID = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let id = rawID.isEmpty ? "release" : rawID
+            let pass = alert.textFields?[1].text ?? ""
+            guard pass.count >= 6 else {
+                self.presentNotice(
+                    title: "Invalid Password",
+                    message: "Keystore password must be at least 6 characters.",
+                )
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let created = try await LurosService.app.androidKeystoreCreate(
+                        id: id,
+                        storePassword: pass,
+                        keyPassword: pass,
+                    )
+                    self.bindAndroidKeystoreID(created.id)
+                } catch {
+                    self.presentNotice(title: "Keystore Error", message: error.readableMessage)
+                }
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func bindAndroidKeystoreID(_ keystoreID: String?) {
+        let name = projectName
+        Task { [weak self] in
+            do {
+                try await DistributionProject.setAndroidKeystoreID(keystoreID, forProjectNamed: name)
+                await MainActor.run {
+                    self?.androidKeystoreID = keystoreID
+                    self?.refreshCheck()
+                }
+            } catch {
+                await MainActor.run {
+                    self?.presentNotice(title: "Unable to Update Project", message: error.readableMessage)
+                }
+            }
+        }
+    }
+
+    private static func saveKeystoreSecret(id: String, alias: String, password: String) throws {
+        struct StoredSecret: Codable {
+            var id: String
+            var alias: String
+            var storePassword: String
+            var keyPassword: String
+        }
+        let dir = DataFolder.app.androidKeystores
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(id).signing.json")
+        let data = try JSONCoding.encode(StoredSecret(id: id, alias: alias, storePassword: password, keyPassword: password))
+        try data.write(to: url, options: .atomic)
+        chmod(url.path, 0o600)
     }
 }
 
@@ -560,6 +1034,10 @@ enum DistributionProject {
         /// `obfuscation`: `swiftReflection` is on when it names anything but
         /// `full`, every other option is on when it is true.
         var obfuscationMembers: [String: [String: Bool]]
+        /// Bound managed Android Release keystore ID (`android.keystoreID`).
+        var androidKeystoreID: String?
+        /// Whether an Android project's own Gradle script declares release signing.
+        var hasOwnAndroidReleaseSigning: Bool
     }
 
     /// The options the obfuscation page lists, by their name in `obfuscation`.
@@ -579,11 +1057,18 @@ enum DistributionProject {
             else {
                 throw LurosError(.notFound, String(localized: "This project is no longer available."))
             }
-            let value = try JSONCoding.decode(JSONValue.self, from: Data(contentsOf: URL(fileURLWithPath: manifest)))
+            let rootURL = URL(fileURLWithPath: canonical, isDirectory: true)
+            let manifestURL = URL(fileURLWithPath: manifest)
+            let rawValue = try JSONCoding.decode(JSONValue.self, from: Data(contentsOf: manifestURL))
+            let value = ProjectBuildMethod.syncAndroidManifestIfNeeded(
+                at: rootURL,
+                manifestURL: manifestURL,
+                manifest: rawValue,
+            )
             guard let id = value["projectID"]?.stringValue else {
                 throw LurosError(.notFound, String(localized: "This project is no longer available."))
             }
-            let method = ProjectBuildMethod(manifest: value)
+            let method = ProjectBuildMethod(manifest: value, projectRoot: rootURL)
             var package: (id: String, version: String)?
             if method == .description, let packageID = value["package"]?["id"]?.stringValue,
                let version = value["package"]?["version"]?.stringValue
@@ -612,6 +1097,27 @@ enum DistributionProject {
                     || hasPlugin("clangPassPlugins")
                     || hasPlugin("swiftPassPlugins")
             }
+            let androidModule = value["android"]?["module"]?.stringValue ?? "app"
+            let hasOwnAndroidSigning: Bool = {
+                guard method == .gradle else { return false }
+                let modDir = URL(fileURLWithPath: canonical).appendingPathComponent(androidModule, isDirectory: true)
+                let candidates = [
+                    modDir.appendingPathComponent("build.gradle.kts"),
+                    modDir.appendingPathComponent("build.gradle"),
+                ]
+                guard let text = candidates.compactMap({ try? String(contentsOf: $0, encoding: .utf8) }).first else {
+                    return false
+                }
+                let cleaned = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+                    if let range = line.range(of: "//") { return String(line[..<range.lowerBound]) }
+                    return String(line)
+                }.joined(separator: "\n")
+                let hasConfigs = cleaned.contains("signingConfigs")
+                let assigns = cleaned.contains("signingConfig =")
+                    || cleaned.contains("signingConfig=")
+                    || cleaned.range(of: #"signingConfig\s+signingConfigs\."#, options: .regularExpression) != nil
+                return hasConfigs && assigns
+            }()
             return Manifest(
                 id: id,
                 method: method,
@@ -620,7 +1126,45 @@ enum DistributionProject {
                 isIPA: value["package"]?["format"]?.stringValue == BuildArtifact.ipaFormat,
                 obfuscation: obfuscation,
                 obfuscationMembers: obfuscationMembers,
+                androidKeystoreID: value["android"]?["keystoreID"]?.stringValue,
+                hasOwnAndroidReleaseSigning: hasOwnAndroidSigning,
             )
+        }.value
+    }
+
+    static func setAndroidKeystoreID(_ keystoreID: String?, forProjectNamed name: String) async throws {
+        try await Task.detached { () throws in
+            guard let root = DataFolder.app.project(named: name),
+                  let canonical = CanonicalPath.resolve(root.path),
+                  let projects = CanonicalPath.resolve(DataFolder.app.projects.path),
+                  canonical == projects + "/" + name,
+                  let manifestPath = CanonicalPath.resolve(root.appendingPathComponent("luros-project.json").path),
+                  manifestPath == canonical + "/luros-project.json"
+            else {
+                throw LurosError(.notFound, String(localized: "This project is no longer available."))
+            }
+            let url = URL(fileURLWithPath: manifestPath)
+            var doc = try JSONCoding.decode(JSONValue.self, from: Data(contentsOf: url))
+            guard case var .object(rootObj) = doc else {
+                throw LurosError(.badRequest, String(localized: "Invalid project manifest."))
+            }
+            var androidObj: [String: JSONValue]
+            if case let .object(existing)? = rootObj["android"] {
+                androidObj = existing
+            } else {
+                androidObj = [:]
+            }
+            if let keystoreID, !keystoreID.isEmpty {
+                androidObj["keystoreID"] = .string(keystoreID)
+            } else {
+                androidObj.removeValue(forKey: "keystoreID")
+            }
+            rootObj["android"] = .object(androidObj)
+            doc = .object(rootObj)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let data = try encoder.encode(doc)
+            try data.write(to: url, options: .atomic)
         }.value
     }
 }

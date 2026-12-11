@@ -19,8 +19,8 @@ final class PluginHostClient: @unchecked Sendable {
 
     private let socketPath: String
 
-    init(uid: UInt32 = geteuid()) {
-        self.socketPath = PluginPaths.socketPath(uid: uid)
+    init(home: String = RoothideRoot.mobileHome(for: Bundle.main.bundlePath), uid: UInt32 = geteuid()) {
+        self.socketPath = PluginPaths.socketPath(home: home, uid: uid)
     }
 
     func currentMode() async -> PluginHostMode {

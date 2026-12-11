@@ -342,6 +342,23 @@ strip_and_check_private_paths() {
     done
 }
 
+# On-device Android runtime shim (W^X JIT transition, sendfile ENOTSOCK
+# fallback, and /bin/sh posix_spawn redirection for Gradle/OpenJDK/CMake/Ninja).
+# Built for arm64 into Luros.app/Frameworks so the embedded-library signing
+# pass below strips, checks private paths, and ad-hoc signs it like the rest.
+android_shim_source="$repository_root/Shared/AndroidRuntimeShim/wx_jit.c"
+if [[ -f "$android_shim_source" ]]; then
+    mkdir -p "$installed_app/Frameworks"
+    android_shim_min_ios="$(awk -F= '/^[[:space:]]*IPHONEOS_DEPLOYMENT_TARGET[[:space:]]*=/{gsub(/[[:space:]]/,"",$2); print $2; exit}' "$repository_root/Configuration/Base.xcconfig")"
+    android_shim_min_ios="${android_shim_min_ios:-16.0}"
+    xcrun --sdk iphoneos clang -arch arm64 "-miphoneos-version-min=$android_shim_min_ios" \
+        -Wall -Wextra -Werror -O2 \
+        "-ffile-prefix-map=$repository_root=." \
+        -install_name "@rpath/libwx_jit.dylib" \
+        -dynamiclib "$android_shim_source" \
+        -o "$installed_app/Frameworks/libwx_jit.dylib"
+fi
+
 # Every embedded library, inside out, before the app that loads it. The Swift
 # compatibility dylibs the toolchain copies in keep Apple's own signature,
 # which a jailbroken iOS refuses outside the system ("code signature

@@ -10,6 +10,10 @@ import struct LurosProtocol.LurosError
 import enum LurosProtocol.BuildBootstrap
 import struct LurosProtocol.GitPushLease
 import struct LurosProtocol.GitRestoreRequest
+import struct LurosProtocol.AndroidConnectRequest
+import struct LurosProtocol.AndroidInstallAPKRequest
+import struct LurosProtocol.AndroidLogcatRequest
+import struct LurosProtocol.AndroidPairRequest
 import enum LurosProtocol.AgentRunMode
 import Foundation
 import KWWKAgent
@@ -1385,6 +1389,39 @@ actor ToolRunner {
 
         case .projectSetEnvironment:
             return try await json(setEnvironment(arguments, context: context))
+
+        case .androidStatus:
+            return try await json(backend.androidStatus(context: context))
+
+        case .androidDevices:
+            return try await json(backend.androidDevices(context: context))
+
+        case .androidPair:
+            return try await json(backend.androidPair(AndroidPairRequest(
+                address: arguments.requireString("address"),
+                pairingCode: arguments.requireString("pairing_code")
+            ), context: context))
+
+        case .androidConnect:
+            return try await json(backend.androidConnect(AndroidConnectRequest(
+                address: arguments.requireString("address")
+            ), context: context))
+
+        case .androidInstallAPK:
+            return try await json(backend.androidInstallAPK(AndroidInstallAPKRequest(
+                serial: arguments.argString("serial"),
+                artifactID: arguments.argString("artifact_id"),
+                apkPath: arguments.argString("apk_path"),
+                launchComponent: arguments.argString("launch_component")
+            ), context: context))
+
+        case .androidLogcat:
+            return try await json(backend.androidLogcat(AndroidLogcatRequest(
+                serial: arguments.argString("serial"),
+                filterSpec: arguments.argString("filter_spec"),
+                lines: arguments.argInt("lines") ?? 200,
+                clearBeforeRead: arguments.argBool("clear_before_read") ?? false
+            ), context: context))
 
         case .feedbackSend:
             // The issue the card named.

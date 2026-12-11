@@ -33,9 +33,9 @@ final class StorageController: TableController {
     }
 
     /// Measured here, and deleted by the runtime or a page of its own.
-    static let areas: [StorageArea] = [.projects, .chats, .sessions, .sdks, .toolchains]
+    static let areas: [StorageArea] = [.projects, .chats, .sessions, .sdks, .toolchains, .android]
     /// Emptied by the host.
-    static let purgeable: [StorageArea] = [.builds, .temporary, .exports, .logs, .backups]
+    static let purgeable: [StorageArea] = [.builds, .gradleCache, .temporary, .exports, .logs, .backups]
 
     private lazy var dataSource = TableDataSource<Section, Row, RowContent>(
         tableView: tableView,
@@ -136,7 +136,7 @@ final class StorageController: TableController {
         case .areas:
             String(localized: """
             A project and a conversation are deleted here for good, with their Git history and their \
-            messages. An SDK and a toolchain are removed on their own pages.
+            messages. SDKs, toolchains, and the Android environment are removed on their own pages.
             """)
         case .purgeable:
             String(localized: """
@@ -207,6 +207,7 @@ final class StorageController: TableController {
     static func name(of area: StorageArea) -> String {
         switch area {
         case .builds: String(localized: "Builds")
+        case .gradleCache: String(localized: "Gradle Cache")
         case .temporary: String(localized: "Temporary Files")
         case .exports: String(localized: "Exports")
         case .logs: String(localized: "Logs")
@@ -216,6 +217,7 @@ final class StorageController: TableController {
         case .sessions: String(localized: "Session Records")
         case .sdks: String(localized: "SDKs")
         case .toolchains: String(localized: "Toolchains")
+        case .android: String(localized: "Android Environment")
         }
     }
 
@@ -291,7 +293,9 @@ final class StorageController: TableController {
             push(SDKListController())
         case .toolchains:
             push(ToolchainController())
-        case .builds, .temporary, .exports, .logs, .backups:
+        case .android:
+            push(AndroidEnvironmentController())
+        case .builds, .gradleCache, .temporary, .exports, .logs, .backups:
             break
         }
     }
@@ -370,7 +374,7 @@ final class StorageController: TableController {
         }
         presentConfirmation(
             title: "Clear Everything Above?",
-            message: "Builds, temporary files, exports, logs and backups go: \(size) in all.",
+            message: "Builds, Gradle cache, temporary files, exports, logs and backups go: \(size) in all.",
             confirmTitle: "Clear",
             destructive: true,
         ) { [weak self] in

@@ -8,6 +8,8 @@ import Foundation
 public enum StorageArea: String, Codable, CaseIterable, Sendable {
     /// `Builds/`: each project's build folders and `Builds/.build-cache/`.
     case builds
+    /// `Android/gradle-home/`: shared `GRADLE_USER_HOME` dependency cache.
+    case gradleCache
     /// `Temporary/`: a build's staging, the agent's scratches.
     case temporary
     /// `Exports/`: the files written for the app to share.
@@ -26,13 +28,15 @@ public enum StorageArea: String, Codable, CaseIterable, Sendable {
     case sdks
     /// `Environment/`: the registered toolchains and their staging.
     case toolchains
+    /// `Android/`: installed JDK, Android SDK, NDK, Gradle distribution and signing keystores (excluding `gradle-home`).
+    case android
 
     /// Whether `storagePurge` may empty this one: the folders no model
     /// indexes. The others are the app's to delete, one item at a time.
     public var isPurgeable: Bool {
         switch self {
-        case .builds, .temporary, .exports, .logs, .backups: true
-        case .projects, .chats, .sessions, .sdks, .toolchains: false
+        case .builds, .gradleCache, .temporary, .exports, .logs, .backups: true
+        case .projects, .chats, .sessions, .sdks, .toolchains, .android: false
         }
     }
 }

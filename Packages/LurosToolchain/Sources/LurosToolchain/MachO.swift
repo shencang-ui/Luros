@@ -466,7 +466,11 @@ struct MachOImage {
         guard hasPlatform else { throw ToolchainFailure("Mach-O has no platform command") }
     }
 
-    mutating func signed(identifier: String, forSelfTest: Bool = false) throws -> Data {
+    mutating func signed(
+        identifier: String,
+        forSelfTest: Bool = false,
+        dynamicCodesigning: Bool = false
+    ) throws -> Data {
         var codeEnd = bytes.count
         if let signature = commands.first(where: { $0.kind == 0x1D }) {
             guard signature.bytes.count == 16 else { throw ToolchainFailure("Invalid code-signature command") }
@@ -486,9 +490,13 @@ struct MachOImage {
             entitlements.merge(["platform-application", "com.apple.private.security.no-sandbox"])
             // iOS refuses executable mappings of dylibs in writable app data
             // for a non-debuggable process. Only temporary self-test programs
-            // need this; installed compiler binaries keep their usual signature.
-            if forSelfTest {
-                entitlements.merge(["get-task-allow"])
+            // and Android data-folder tools need this; installed compiler
+            // binaries keep their usual signature.
+            if forSelfTest || dynamicCodesigning {
+                entitlements.merge(["get-task-allow", "com.apple.private.skip-library-validation"])
+            }
+            if dynamicCodesigning {
+                entitlements.merge(["dynamic-codesigning"])
             }
             signature.entitlements = try (entitlements.xml(), entitlements.der)
             signature.executableSegmentFlags = entitlements.executableSegmentFlags(mainBinary: true)

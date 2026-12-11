@@ -16,6 +16,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)diagnostic;
 - (instancetype)initWithFrame:(CGRect)fixedFrame;
 - (BOOL)placeInFrame:(CGRect)fixedFrame rotation:(CGFloat)rotation;
+- (BOOL)placeInFrame:(CGRect)fixedFrame
+          canvasSize:(CGSize)canvasSize
+         spriteFrame:(CGRect)spriteFrame
+                edge:(LPEdge)edge
+            rotation:(CGFloat)rotation;
 - (void)setBadgeText:(nullable NSString *)text urgent:(BOOL)urgent;
 - (void)setSuppressed:(BOOL)suppressed opacity:(CGFloat)opacity;
 - (void)celebrate;

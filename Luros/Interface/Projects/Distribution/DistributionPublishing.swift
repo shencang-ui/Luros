@@ -24,6 +24,14 @@ enum DistributionPublishing {
             self.version = version
             title = "\(packageID) \(version) (\(bootstrap.rawValue))"
         }
+
+        init(apk: DistributionAPK) {
+            path = apk.file.path
+            digest = apk.digest
+            version = apk.version
+            let cfg = apk.configuration == .debug ? "Debug" : "Release"
+            title = "\(apk.packageID) \(apk.version) (\(cfg))"
+        }
     }
 
     /// The share sheet with the package, pointing at `anchor`; a share that

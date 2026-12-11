@@ -2,6 +2,14 @@
   "autoName": false,
   "buildSystem": "external",
   "displayName": "Luros",
+  "external": {
+    "arguments": [
+      "--flavor",
+      "dev"
+    ],
+    "interpreter": "sh",
+    "script": "Scripts/build-on-device.sh"
+  },
   "kind": "workspace",
   "projectID": "67514f28-f9c5-4ee2-93d1-355cfa04bd84",
   "schemaVersion": 1

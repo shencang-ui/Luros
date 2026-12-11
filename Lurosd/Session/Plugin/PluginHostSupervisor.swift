@@ -32,8 +32,8 @@ final class PluginHostSupervisor: @unchecked Sendable {
         let pluginsDir = dataRoot.appendingPathComponent(PluginPaths.directoryName, isDirectory: true)
         self.stateURL = pluginsDir.appendingPathComponent(PluginPaths.stateFileName)
         let uid = UInt32(WorkerRole.mobileUID)
-        self.lockPath = PluginPaths.lockPath(uid: uid)
-        self.socketPath = PluginPaths.socketPath(uid: uid)
+        self.lockPath = PluginPaths.lockPath(home: home, uid: uid)
+        self.socketPath = PluginPaths.socketPath(home: home, uid: uid)
     }
 
     func start() {
@@ -244,10 +244,12 @@ final class PluginHostSupervisor: @unchecked Sendable {
         if spawnSetUID(&attributes, identity.uid) != 0 { throw SpawnError.failed }
 
         let prefix = installRoot == "/" ? "" : installRoot
+        let tmpDir = LurosControlDirectory.ensureTemporaryDirectory(home: home)
+            ?? (prefix.isEmpty ? "/tmp" : prefix + "/var/tmp")
         let args = [executable, "--plugin-host"]
         let env = [
             "HOME=\(home)",
-            "TMPDIR=/tmp",
+            "TMPDIR=\(LurosControlDirectory.temporaryDirectoryEnvironmentValue(tmpDir))",
             "LUROS_PREFIX=\(prefix)",
             "PATH=\(prefix)/usr/bin:\(prefix)/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         ]

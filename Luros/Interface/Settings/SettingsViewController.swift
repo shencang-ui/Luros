@@ -41,6 +41,9 @@ final class SettingsViewController: TableController {
         case plugins
         case toolchain
         case sdks
+        /// Settings ▸ Environment ▸ Android: OpenJDK 17, Android SDK/Gradle/NDK,
+        /// wireless ADB devices, and release keystores.
+        case android
         /// Settings ▸ Environment ▸ Third-Party Tools: the device programs
         /// Luros's own work needs, and installing a missing one.
         case developmentTools
@@ -70,6 +73,7 @@ final class SettingsViewController: TableController {
             case .plugins: "plugins"
             case .toolchain: "toolchain"
             case .sdks: "sdks"
+            case .android: "android"
             case .developmentTools: "developmentTools"
             case .apps: "apps"
             case .templates: "templates"
@@ -249,7 +253,7 @@ final class SettingsViewController: TableController {
         let base: [Row] = switch section {
         case .chat: [.preferences, .desktopPet]
         case .agent: [.modelProviders, .defaultModels, .permissionMode, .promptInjection, .memories, .skills, .plugins]
-        case .environment: [.toolchain, .sdks, .developmentTools, .apps, .templates]
+        case .environment: [.toolchain, .sdks, .android, .developmentTools, .apps, .templates]
         case .other: [.storage, .git, .weChat]
         case .about: [.about]
         }
@@ -355,6 +359,7 @@ final class SettingsViewController: TableController {
         case .plugins: (.plugins, String(localized: "Plugins"))
         case .toolchain: (.toolchains, String(localized: "Toolchains"))
         case .sdks: (.sdks, String(localized: "SDKs"))
+        case .android: (.android, String(localized: "Android"))
         case .developmentTools: (.developmentTools, String(localized: "Third-Party Tools"))
         case .apps: (.apps, String(localized: "Apps"))
         case .templates: (.templates, String(localized: "Templates"))
@@ -405,6 +410,7 @@ final class SettingsViewController: TableController {
         case .plugins: page = PluginsController()
         case .toolchain: page = ToolchainController()
         case .sdks: page = SDKListController()
+        case .android: page = AndroidEnvironmentController()
         case .developmentTools: page = DevelopmentToolController()
         case .apps: page = AppsController()
         case .templates: page = TemplatesController()

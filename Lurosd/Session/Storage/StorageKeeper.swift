@@ -29,11 +29,12 @@ enum StorageKeeper {
             var files: Int64 = 0
             var entries: [StorageEntry]?
             for folder in folders {
-                let walk = try walk(folder)
+                let excluded = excludedPaths(for: area, in: folder)
+                let walk = try walk(folder, excluding: excluded)
                 bytes += walk.bytes
                 files += walk.files
                 guard children else { continue }
-                entries = (entries ?? []) + (area == .chats ? try chatEntries(folder) : try childEntries(folder))
+                entries = (entries ?? []) + (area == .chats ? try chatEntries(folder) : try childEntries(folder, excluding: excluded))
             }
             return StorageUsage(
                 area: area,
@@ -131,6 +132,7 @@ enum StorageKeeper {
         var names: [String]
         switch area {
         case .builds: names = ["Builds"]
+        case .gradleCache: names = ["Android/gradle-home"]
         case .temporary: names = ["Temporary"]
         case .exports: names = ["Exports"]
         case .logs: names = ["Journal", "console/done", "console/out"]
@@ -140,6 +142,7 @@ enum StorageKeeper {
         case .sessions: names = ["sessions"]
         case .sdks: names = ["SDKs"]
         case .toolchains: names = ["Environment"]
+        case .android: names = ["Android"]
         }
         let root = try checked(data.root, inside: data.root)
         var folders = try names.map { name in
@@ -201,14 +204,26 @@ enum StorageKeeper {
         var files: Int64 = 0
     }
 
+    /// Direct child paths excluded from an area's walk so a separately tracked
+    /// purgeable cache inside it is never double-counted.
+    private static func excludedPaths(for area: StorageArea, in folder: URL) -> Set<String> {
+        switch area {
+        case .android:
+            [folder.path + "/gradle-home"]
+        default:
+            []
+        }
+    }
+
     /// A folder's cost: every regular file below it, `st_size` for `st_size`.
     /// A symbolic link is neither followed nor counted, and a device, FIFO
     /// or socket is passed over — they hold no bytes of their own.
-    private static func walk(_ folder: URL) throws -> (bytes: Int64, files: Int64) {
+    private static func walk(_ folder: URL, excluding: Set<String> = []) throws -> (bytes: Int64, files: Int64) {
         var walk = Walk()
         var pending: [String] = [folder.path]
         while let path = pending.popLast() {
             for child in try children(ofPath: path) {
+                if excluding.contains(child) { continue }
                 var metadata = stat()
                 guard lstat(child, &metadata) == 0 else { continue }
                 switch metadata.st_mode & S_IFMT {
@@ -236,8 +251,9 @@ enum StorageKeeper {
     }
 
     /// Each folder directly below `folder`, by its own size, largest first.
-    private static func childEntries(_ folder: URL) throws -> [StorageEntry] {
+    private static func childEntries(_ folder: URL, excluding: Set<String> = []) throws -> [StorageEntry] {
         try children(of: folder).compactMap { child in
+            if excluding.contains(child.path) { return nil }
             var metadata = stat()
             guard lstat(child.path, &metadata) == 0 else { return nil }
             let walk = cost(child)

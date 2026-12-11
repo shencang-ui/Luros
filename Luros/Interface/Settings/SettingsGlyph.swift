@@ -23,6 +23,7 @@ enum SettingsGlyph {
     case plugins
     case toolchains
     case sdks
+    case android
     case developmentTools
     case apps
     case templates
@@ -106,6 +107,7 @@ enum SettingsGlyph {
         case .plugins: UIImage(systemName: "cube.transparent", withConfiguration: Self.configuration)
         case .toolchains: UIImage(systemName: "hammer", withConfiguration: Self.configuration)
         case .sdks: UIImage(systemName: "shippingbox", withConfiguration: Self.configuration)
+        case .android: UIImage(systemName: "cpu", withConfiguration: Self.configuration)
         case .developmentTools: UIImage(systemName: "wrench.and.screwdriver", withConfiguration: Self.configuration)
         case .apps: UIImage(systemName: "square.grid.2x2", withConfiguration: Self.configuration)
         case .templates: UIImage(systemName: "rectangle.stack", withConfiguration: Self.configuration)

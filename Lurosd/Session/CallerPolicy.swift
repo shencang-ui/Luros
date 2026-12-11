@@ -41,6 +41,8 @@ enum CallerPolicy {
         // Removal stays the app's.
         .toolchainStatus, .toolchainCatalog, .toolchainSetup, .toolchainSelfTest,
         .sdkList, .sdkImport, .environmentAttach,
+        .androidStatus, .androidCatalog, .androidInstall, .androidSelfTest,
+        .androidDevices, .androidPair, .androidConnect, .androidInstallAPK, .androidLogcat,
         .extensionList,
         // A rename is its own project's, or another's only as the user
         // approved it (AgentProjectRenameRules). A deletion is never its

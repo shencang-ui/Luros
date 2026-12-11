@@ -126,6 +126,21 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
     private var webView: UIWebView!
     private var eventObserverToken: UUID?
     private var showingErrorPage = false
+    private var keyboardOverlap: CGFloat = 0
+
+    @MainActor
+    static func present(
+        record: InstalledPluginRecord,
+        from presenter: UIViewController,
+        onSendPrompt: ((String) -> Void)? = nil
+    ) {
+        let panel = PluginWebPanelController(record: record, onSendPrompt: onSendPrompt)
+        if record.manifest.ui?.prefersFullScreen == true {
+            presenter.presentPageFullScreen(panel)
+        } else {
+            presenter.presentPageAsFormSheet(panel)
+        }
+    }
 
     init(
         record: InstalledPluginRecord,
@@ -144,6 +159,7 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         if let token = eventObserverToken {
             PluginRuntimeEngine.shared.removeUIEventObserver(token)
         }
@@ -199,13 +215,80 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
             }
         }
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardNotification(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
+
         loadPanel()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if webView.frame != view.bounds, view.bounds.width > 0, view.bounds.height > 0 {
-            webView.frame = view.bounds
+        layoutWebView()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        pushViewportMetricsToWebView()
+    }
+
+    private func layoutWebView() {
+        guard let webView, view.bounds.width > 0, view.bounds.height > 0 else { return }
+        let targetHeight = max(120, view.bounds.height - keyboardOverlap)
+        let targetFrame = CGRect(x: 0, y: 0, width: view.bounds.width, height: targetHeight)
+        if webView.frame != targetFrame {
+            webView.frame = targetFrame
+        }
+        pushViewportMetricsToWebView()
+    }
+
+    private func pushViewportMetricsToWebView() {
+        guard let webView, view.bounds.height > 0 else { return }
+        let top = Int(round(view.safeAreaInsets.top))
+        let bottom = keyboardOverlap > 0 ? 0 : Int(round(view.safeAreaInsets.bottom))
+        let kb = Int(round(keyboardOverlap))
+        let h = Int(round(webView.frame.height))
+        _ = webView.stringByEvaluatingJavaScript(
+            from: "window.__lurosApplyInsets && window.__lurosApplyInsets(\(top), \(bottom), \(kb), \(h));"
+        )
+    }
+
+    @objc private func handleKeyboardNotification(_ notification: Notification) {
+        guard isViewLoaded, view.window != nil else { return }
+        let isHide = notification.name == UIResponder.keyboardWillHideNotification
+        let newOverlap: CGFloat
+        if isHide {
+            newOverlap = 0
+        } else if let endFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect {
+            let converted = view.convert(endFrame, from: nil)
+            let intersection = view.bounds.intersection(converted)
+            if intersection.isNull || intersection.isEmpty {
+                newOverlap = 0
+            } else {
+                newOverlap = max(0, view.bounds.maxY - intersection.minY)
+            }
+        } else {
+            return
+        }
+
+        let duration = (notification.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+        let curveRaw = (notification.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+        let options = UIView.AnimationOptions(rawValue: (curveRaw << 16) | UIView.AnimationOptions.beginFromCurrentState.rawValue)
+
+        keyboardOverlap = newOverlap
+        UIView.animate(withDuration: max(0, duration), delay: 0, options: options) {
+            self.layoutWebView()
+        } completion: { _ in
+            self.pushViewportMetricsToWebView()
         }
     }
 
@@ -417,6 +500,7 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
         _ = webView.stringByEvaluatingJavaScript(
             from: "window.__lurosApplyTheme && window.__lurosApplyTheme(\(isDark ? "true" : "false"));"
         )
+        pushViewportMetricsToWebView()
     }
 
     func webView(_: UIWebView, didFailLoadWithError loadError: Error) {
@@ -554,6 +638,20 @@ final class PluginWebPanelController: UIViewController, UIWebViewDelegate {
                 root.style.setProperty('--luros-border', isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)');
                 root.dataset.theme = isDark ? 'dark' : 'light';
             }
+            window.__lurosNativeKeyboard = true;
+            window.__lurosApplyInsets = function(top, bottom, kb, h) {
+                var root = document.documentElement;
+                if (root && root.style) {
+                    root.style.setProperty('--luros-safe-top', top + 'px');
+                    root.style.setProperty('--luros-safe-bottom', bottom + 'px');
+                    root.style.setProperty('--luros-kb-height', kb + 'px');
+                }
+                window.__lurosInsets = { top: top, bottom: bottom, kb: kb, h: h };
+                if (typeof window.__lurosOnInsets === 'function') {
+                    try { window.__lurosOnInsets(window.__lurosInsets); } catch (e) {}
+                }
+            };
+
             window.__lurosApplyTheme = applyTheme;
             var initialDark = \(dark ? "true" : "false");
             if (document.documentElement) {

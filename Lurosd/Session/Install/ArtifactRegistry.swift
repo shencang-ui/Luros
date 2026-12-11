@@ -27,7 +27,7 @@ actor ArtifactRegistry {
         var buildID: String?
         var packagingDigest: String?
         var recordedAt: Date
-        /// `deb` or `ipa`; nil in a record from before an ipa could be built.
+        /// `deb`, `ipa`, or `apk`; nil in a record from before an ipa could be built.
         var format: String?
         /// The deb's files as dpkg lists them, for explaining a refused install.
         var packageFiles: [String]?
@@ -35,6 +35,10 @@ actor ArtifactRegistry {
         /// Whether this is an `.ipa`: an app no package manager installs, and
         /// the one the bridge puts on the device itself.
         var isIPA: Bool { format == BuildArtifact.ipaFormat }
+
+        /// Whether this is an `.apk`: an Android package, never seen by dpkg
+        /// or icli on iOS; shared or installed to an Android device via wireless ADB.
+        var isAPK: Bool { format == BuildArtifact.apkFormat }
     }
 
     static let maximumCount = 256

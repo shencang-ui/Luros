@@ -35,7 +35,11 @@ final class PetHUDSupervisor: @unchecked Sendable {
         self.installRoot = installRoot
         self.home = home
         self.desiredStateURL = dataRoot.appendingPathComponent(PetHUDPaths.desiredStateFileName)
-        self.lockPath = "/tmp/com.fluoxetine.luros.\(WorkerRole.mobileUID)/pet-hud.lock"
+        self.lockPath = LurosControlDirectory.entry(
+            LurosControlDirectory.petHUDLockName,
+            home: home,
+            uid: WorkerRole.mobileUID
+        )
     }
 
     func start() {
@@ -243,10 +247,12 @@ final class PetHUDSupervisor: @unchecked Sendable {
         let uidErr = spawnSetUID(&attributes, identity.uid)
         if uidErr != 0 { throw SpawnError.failed }
 
+        let tmpDir = LurosControlDirectory.ensureTemporaryDirectory(home: home)
+            ?? (installRoot == "/" ? "/tmp" : installRoot + "/var/tmp")
         let args = [executable, interactive ? "--pet-hud-touch" : "--pet-hud"]
         let env = [
             "HOME=\(home)",
-            "TMPDIR=/tmp",
+            "TMPDIR=\(LurosControlDirectory.temporaryDirectoryEnvironmentValue(tmpDir))",
             "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
         ]
 

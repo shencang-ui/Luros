@@ -48,6 +48,28 @@ struct DistributionPackage {
     }
 }
 
+/// A built Android `.apk` left in `Builds/` (Debug or Release), offered on the
+/// distribution page while the file on disk still matches its recorded SHA-256
+/// digest so it can be shared or installed over Wireless ADB without rebuilding.
+struct DistributionAPK {
+    var artifactID: String
+    var configuration: BuildConfiguration
+    var packageID: String
+    var version: String
+    var file: URL
+    var byteCount: Int64
+    var digest: String
+    var createdAt: Date
+
+    var state: DistributionPackage.State {
+        SharedPackages.contains(digest) ? .shared : .built
+    }
+
+    var item: DistributionPublishing.Item {
+        DistributionPublishing.Item(apk: self)
+    }
+}
+
 /// The release packages the distribution page offers, read from the
 /// artifact records luros-build writes as mobile
 /// (`Builds/artifacts/<artifactID>.json`: `ArtifactRecord` in LurosBuild,
@@ -61,6 +83,7 @@ enum DistributionPackages {
         var bootstrap: String
         var path: String
         var digest: String
+        var byteCount: Int64?
         var packageID: String
         var packageVersion: String
         var architecture: String
@@ -70,6 +93,8 @@ enum DistributionPackages {
 
         /// Whether this is an `.ipa`, which a package repository never takes.
         var isIPA: Bool { format == BuildArtifact.ipaFormat }
+        /// Whether this is an `.apk`, which a package repository never takes.
+        var isAPK: Bool { format == BuildArtifact.apkFormat }
     }
 
     private static var buildsFolder: URL {
@@ -93,9 +118,10 @@ enum DistributionPackages {
             let releases = records().filter { record in
                 // LurosProject's `ConfigurationName` spelling, not the wire's
                 record.projectID == projectID && record.configuration == "Release"
-                    // An .ipa goes nowhere a package repository takes: only a
-                    // deb is published, so it is not offered here.
+                    // An .ipa or .apk goes nowhere a package repository takes:
+                    // only a deb is published, so neither is offered here.
                     && !record.isIPA
+                    && !record.isAPK
                     && (package.map { record.packageID == $0.id && record.packageVersion == $0.version } ?? true)
             }
             let debs = repository.flatMap(debsFolder(of:))
@@ -117,6 +143,41 @@ enum DistributionPackages {
                         file: file,
                         digest: record.digest,
                         isPublished: record.digest == published,
+                    )
+                    break
+                }
+            }
+            return found
+        }.value
+    }
+
+    /// For an Android Gradle project, the newest verified `.apk` per build
+    /// configuration (`.release` and `.debug`) so already-built APKs can be
+    /// shared or installed via Wireless ADB directly from Distribute….
+    static func newestAPKs(projectID: String) async -> [BuildConfiguration: DistributionAPK] {
+        await Task.detached { () -> [BuildConfiguration: DistributionAPK] in
+            let apks = records().filter { record in
+                record.projectID == projectID && record.isAPK
+            }
+            var found: [BuildConfiguration: DistributionAPK] = [:]
+            for configuration in [BuildConfiguration.release, .debug] {
+                let targetName = configuration == .release ? "Release" : "Debug"
+                let candidates = apks
+                    .filter { $0.configuration.caseInsensitiveCompare(targetName) == .orderedSame }
+                    .sorted { $0.createdAt > $1.createdAt }
+                for record in candidates {
+                    guard let file = try? verify(path: record.path, digest: record.digest) else { continue }
+                    let size: Int64 = record.byteCount
+                        ?? ((try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0)
+                    found[configuration] = DistributionAPK(
+                        artifactID: record.artifactID,
+                        configuration: configuration,
+                        packageID: record.packageID,
+                        version: record.packageVersion,
+                        file: file,
+                        byteCount: size,
+                        digest: record.digest,
+                        createdAt: record.createdAt,
                     )
                     break
                 }

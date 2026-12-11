@@ -117,6 +117,12 @@ actor InstallBridge {
                 }
                 return try await installApplication(found)
             }
+            if found.isAPK {
+                throw LurosError(
+                    .badRequest,
+                    "an .apk is an Android package and cannot be installed on iOS; share it or install it to a connected Android device with wireless ADB"
+                )
+            }
             origin = .build
             source = found.path
             artifact = found

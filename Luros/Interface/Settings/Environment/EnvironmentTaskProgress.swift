@@ -28,11 +28,15 @@ struct EnvironmentTaskProgress {
         /// Open in Luros for a repository: `gitCloneInto` into the
         /// workspace made for it.
         case repositoryImport
+        /// Android runtime component download, extraction, retargeting and self-test.
+        case androidSetup
+        case androidRemoval
+        case androidSelfTest
 
         var includesDownload: Bool {
             switch self {
             case .toolchainSetup, .sdkImport, .transferImport(.toolchain), .distributionLink, .distributionPublish,
-                 .distributionRelease, .repositoryImport: true
+                 .distributionRelease, .repositoryImport, .androidSetup: true
             default: false
             }
         }
@@ -68,6 +72,12 @@ struct EnvironmentTaskProgress {
                 ["fetching", "checking", "uploading", "releasing"]
             case .repositoryImport:
                 ["fetching"]
+            case .androidSetup:
+                ["downloading", "extracting", "adapting", "validating"]
+            case .androidRemoval:
+                ["removing"]
+            case .androidSelfTest:
+                ["validating"]
             }
         }
     }

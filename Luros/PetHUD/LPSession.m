@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #import "LPSession.h"
+#import "LurosControlDirectory.h"
 #import <crt_externs.h>
 #import <errno.h>
 #import <fcntl.h>
@@ -8,6 +9,7 @@
 #import <poll.h>
 #import <spawn.h>
 #import <stddef.h>
+#import <string.h>
 #import <sys/file.h>
 #import <sys/socket.h>
 #import <sys/stat.h>
@@ -159,8 +161,71 @@ void LPSaveAvatarID(NSString *avatarID) {
     }
 }
 
+// Matches libroothide's `is_jbroot_name` and `Shared/RoothideRoot.swift`:
+// `.jbroot-` followed by 16 hex digits whose low byte is the XOR of the upper 7.
+static BOOL LPIsRoothideRootName(NSString *name) {
+    if (![name hasPrefix:@".jbroot-"]) return NO;
+    const char *utf8 = name.UTF8String;
+    if (!utf8 || strlen(utf8) != 24) return NO;
+    const char *hex = utf8 + 8;
+    uint64_t value = 0;
+    for (int i = 0; i < 16; i++) {
+        char c = hex[i];
+        uint64_t nibble = 0;
+        if (c >= '0' && c <= '9') nibble = (uint64_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') nibble = (uint64_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') nibble = (uint64_t)(c - 'A' + 10);
+        else return NO;
+        value = (value << 4) | nibble;
+    }
+    uint8_t check = 0;
+    for (int byte = 1; byte <= 7; byte++) {
+        check ^= (uint8_t)((value >> (byte * 8)) & 0xFF);
+    }
+    return check == (uint8_t)(value & 0xFF);
+}
+
+static NSString *LPRoothideMobileHomeFromPath(NSString *path) {
+    if (!path.length) return nil;
+    NSArray<NSString *> *parts = [path pathComponents];
+    NSMutableArray<NSString *> *prefix = [NSMutableArray array];
+    BOOL found = NO;
+    for (NSString *part in parts) {
+        if ([part isEqualToString:@"/"] || !part.length) continue;
+        [prefix addObject:part];
+        if (LPIsRoothideRootName(part)) {
+            found = YES;
+            break;
+        }
+    }
+    if (!found) return nil;
+    return [@"/" stringByAppendingString:[[prefix arrayByAddingObjectsFromArray:@[@"var", @"mobile"]]
+                                         componentsJoinedByString:@"/"]];
+}
+
+static NSString *LPMobileHome(void) {
+    NSString *home = LPRoothideMobileHomeFromPath(NSBundle.mainBundle.bundlePath);
+    if (!home) {
+        home = LPRoothideMobileHomeFromPath(NSBundle.mainBundle.executablePath);
+    }
+    if (!home) {
+        home = LPRoothideMobileHomeFromPath(NSProcessInfo.processInfo.environment[@"HOME"]);
+    }
+    if (!home) {
+        home = @"/var/mobile";
+    }
+    // Strip leading `/private` so roothide paths stay 8 bytes shorter for `sun_path`.
+    if ([home hasPrefix:@"/private/var/"] || [home isEqualToString:@"/private/var"]) {
+        home = [home substringFromIndex:8];
+    }
+    return home;
+}
+
 static NSString *ControlDirectory(void) {
-    return [NSString stringWithFormat:@"/tmp/com.fluoxetine.luros.%u", (unsigned)geteuid()];
+    return [NSString stringWithFormat:@"%@/%s.%u",
+                                      LPMobileHome(),
+                                      LUROS_CONTROL_DIRECTORY_TOKEN,
+                                      (unsigned)geteuid()];
 }
 
 static int SecureDirectory(BOOL create) {
@@ -178,13 +243,18 @@ static int SecureDirectory(BOOL create) {
     return fd;
 }
 
-static struct sockaddr_un Address(void) {
-    struct sockaddr_un address = {0};
-    address.sun_family = AF_UNIX;
-    address.sun_len = sizeof(address);
-    NSString *path = [ControlDirectory() stringByAppendingPathComponent:@"pet-hud.sock"];
-    strlcpy(address.sun_path, path.fileSystemRepresentation, sizeof(address.sun_path));
-    return address;
+static BOOL BuildAddress(struct sockaddr_un *address) {
+    memset(address, 0, sizeof(*address));
+    address->sun_family = AF_UNIX;
+    address->sun_len = sizeof(*address);
+    NSString *path = [ControlDirectory() stringByAppendingPathComponent:@LUROS_CONTROL_PET_HUD_SOCKET];
+    const char *fsPath = path.fileSystemRepresentation;
+    if (!fsPath || strlen(fsPath) >= sizeof(address->sun_path)) {
+        errno = ENAMETOOLONG;
+        return NO;
+    }
+    strlcpy(address->sun_path, fsPath, sizeof(address->sun_path));
+    return YES;
 }
 
 static const uint32_t wireVersion = 0x4C504831; // LPH1
@@ -233,7 +303,8 @@ static BOOL Transfer(int fd, void *bytes, size_t count, BOOL writing) {
 }
 
 static BOOL ConnectSocket(int fd) {
-    struct sockaddr_un address = Address();
+    struct sockaddr_un address;
+    if (!BuildAddress(&address)) return NO;
     int flags = fcntl(fd, F_GETFL);
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) return NO;
     if (connect(fd, (const struct sockaddr *)&address, sizeof(address)) < 0) {
@@ -354,21 +425,22 @@ static BOOL Fail(NSError **error) {
     _lock = _fd = -1;
     _directory = SecureDirectory(YES);
     if (_directory < 0) { Fail(error); return nil; }
-    _lock = openat(_directory, "pet-hud.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    _lock = openat(_directory, LUROS_CONTROL_PET_HUD_LOCK, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (_lock < 0 || flock(_lock, LOCK_EX | LOCK_NB) != 0) { Fail(error); return nil; }
     return self;
 }
 
 - (BOOL)listenWithHandler:(LPRequestHandler)handler error:(NSError **)error {
     struct stat info;
-    if (fstatat(_directory, "pet-hud.sock", &info, AT_SYMLINK_NOFOLLOW) == 0) {
+    if (fstatat(_directory, LUROS_CONTROL_PET_HUD_SOCKET, &info, AT_SYMLINK_NOFOLLOW) == 0) {
         if (!S_ISSOCK(info.st_mode) || info.st_uid != geteuid()) { errno = EACCES; return Fail(error); }
-        if (unlinkat(_directory, "pet-hud.sock", 0) < 0) return Fail(error);
+        if (unlinkat(_directory, LUROS_CONTROL_PET_HUD_SOCKET, 0) < 0) return Fail(error);
     } else if (errno != ENOENT) return Fail(error);
 
     _fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (_fd < 0) return Fail(error);
-    struct sockaddr_un addr = Address();
+    struct sockaddr_un addr;
+    if (!BuildAddress(&addr)) return Fail(error);
     if (bind(_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) return Fail(error);
     _ownsSocket = YES;
     if (listen(_fd, 8) < 0 || fcntl(_fd, F_SETFL, O_NONBLOCK) < 0) return Fail(error);
@@ -406,7 +478,7 @@ static BOOL Fail(NSError **error) {
 - (void)dealloc {
     if (_source) dispatch_source_cancel(_source);
     else if (_fd >= 0) close(_fd);
-    if (_ownsSocket) unlinkat(_directory, "pet-hud.sock", 0);
+    if (_ownsSocket) unlinkat(_directory, LUROS_CONTROL_PET_HUD_SOCKET, 0);
     if (_lock >= 0) close(_lock);
     if (_directory >= 0) close(_directory);
 }

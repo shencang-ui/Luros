@@ -582,6 +582,24 @@ public struct ApprovalPolicy: Sendable, Hashable {
                 detail: .none,
             )
 
+        case .androidPair:
+            return .ask(
+                reason: "Pairs wireless ADB with an Android device over the local network.",
+                detail: .none,
+            )
+
+        case .androidConnect:
+            return .ask(
+                reason: "Connects wireless ADB to an Android device over the local network.",
+                detail: .none,
+            )
+
+        case .androidInstallAPK:
+            return .ask(
+                reason: "Installs an .apk onto a connected wireless-ADB Android device.",
+                detail: .none,
+            )
+
         // A new folder from a template: nothing in it runs, and its build
         // and packaging are the template's, which the host's ledger records.
         case .projectCreate:
@@ -759,7 +777,7 @@ public struct ApprovalPolicy: Sendable, Hashable {
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings, .gitRemoteList,
              .gitBranches, .gitLog, .gitCommitDetail,
              .conversationList, .conversationRead, .toolchainList, .sdkList, .webSearch, .webFetch, .feedbackRead,
-             .todoList:
+             .todoList, .androidStatus, .androidDevices, .androidLogcat:
             if presets.readTools.contains(tool) {
                 return .allow(.preset(tool.rawValue))
             }

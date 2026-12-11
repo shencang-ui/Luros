@@ -37,8 +37,21 @@ actor AgentPluginClient {
 
     init(backend: any AgentHostBackend, dataRoot: URL?) {
         self.backend = backend
-        self.socketPath = PluginPaths.socketPath(uid: geteuid())
+        let home = Self.resolveHome(from: dataRoot)
+        self.socketPath = PluginPaths.socketPath(home: home, uid: geteuid())
         self.pluginsDirectory = dataRoot?.appendingPathComponent(PluginPaths.directoryName, isDirectory: true)
+    }
+
+    private static func resolveHome(from dataRoot: URL?) -> String? {
+        guard let dataRoot else { return nil }
+        if let root = BootstrapRootPath.containing(dataRoot.path) {
+            return root + "/var/mobile"
+        }
+        let parent = dataRoot.deletingLastPathComponent()
+        if parent.lastPathComponent == "Documents" {
+            return parent.deletingLastPathComponent().path
+        }
+        return nil
     }
 
     static let creatorToolNames: Set<String> = [

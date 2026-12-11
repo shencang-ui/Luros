@@ -704,7 +704,11 @@ final class PluginDetailController: TableController {
                     let panel = PluginWebPanelController(record: record) { prompt in
                         NotificationCenter.default.post(name: .lurosOpenCreatorPrompt, object: prompt)
                     }
-                    navigationController?.pushViewController(panel, animated: true)
+                    if record.manifest.ui?.prefersFullScreen == true {
+                        presentPageFullScreen(panel)
+                    } else {
+                        navigationController?.pushViewController(panel, animated: true)
+                    }
                 }
             case 1:
                 Task { [weak self] in
