@@ -257,6 +257,30 @@ public struct ModelCatalogIndex: Sendable {
         return table
     }
 
+    // The Antigravity pin predates yellowplushq/kwwk#379. Keep the Codex
+    // limits and effort map until the dependency supplies its own row.
+    private static let codexSupplement: Model? = {
+        let id = "gpt-6.3-astra"
+        let provider = "openai-codex"
+        guard ModelsCatalog.model(provider: provider, id: id) == nil else { return nil }
+        return Model(
+            id: id, name: "GPT-6.3 Astra", api: "openai-codex-responses", provider: provider,
+            reasoning: true, input: [.text, .image], contextWindow: 272_000, maxTokens: 128_000,
+            thinkingLevelMap: [
+                "off": nil, "minimal": "low", "low": "low", "medium": "medium",
+                "high": "high", "xhigh": "xhigh", "max": "max",
+            ]
+        )
+    }()
+
+    package static func providerModels(for provider: String) -> [Model] {
+        var models = ModelsCatalog.models(for: provider)
+        if let model = codexSupplement, model.provider == provider {
+            models.append(model)
+        }
+        return models
+    }
+
     /// kwwk's bundled catalog, as entries.
     static func bundledTable() -> Table {
         var providers: [(provider: String, models: [(id: String, entry: Entry)])] = []
@@ -266,7 +290,15 @@ public struct ModelCatalogIndex: Sendable {
             }
             providers.append((provider: provider, models: models))
         }
-        return table(providers)
+        var bundled = table(providers)
+        // Add it after indexing across providers so a relay or API key
+        // still finds its own context window instead of Codex's.
+        if let model = codexSupplement {
+            let row = entry(for: model, provider: model.provider)
+            bundled.byProvider[model.provider, default: [:]][model.id] = row
+            bundled.byProviderName[model.provider, default: [:]][ModelIdentity.normalized(model.name)] = row
+        }
+        return bundled
     }
 
     private static func entry(for model: Model, provider: String) -> Entry {

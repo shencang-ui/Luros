@@ -6,6 +6,26 @@ import KWWKAI
 import Testing
 
 struct ProviderModelsTests {
+    @Test
+    func `Codex OAuth lists Astra once and resolves its Codex limits and efforts`() async throws {
+        let id = "gpt-6.3-astra"
+        let credentials = OAuthCredentials(access: "token", refresh: "refresh", expires: .max)
+        let listed = ProviderModels.list(.openAICodex, credentials: credentials)
+        let refreshed = try await ProviderModels.fetch(.openAICodex, credentials: credentials)
+        #expect(refreshed == listed)
+        #expect(listed.filter { $0 == id }.count == 1)
+        let facts = ProviderModels.catalogFacts(.openAICodex, credentials: credentials, models: [id])
+        #expect(facts.capabilities[id]?.contextWindow == 272_000)
+        #expect(facts.capabilities[id]?.acceptsImages == true)
+        let efforts = try #require(facts.reasoningEfforts[id])
+        #expect(efforts.contains(.xhigh))
+        #expect(!efforts.contains(.off))
+        let row = try #require(ModelCatalogIndex().entry(for: id, catalogKey: "openai-codex"))
+        #expect(row.maxTokens == 128_000)
+        #expect((row.thinkingLevelMap?["minimal"] ?? nil) == "low")
+        #expect(ModelCatalogIndex().entry(for: id, catalogKey: "openai")?.provider != "openai-codex")
+    }
+
     @Test(arguments: [(AgentProvider.openCodeGo, OpenCodePlan.go), (AgentProvider.openCodeZen, OpenCodePlan.zen)])
     func `OpenCode lists its plan's catalog and discovers at the plan's root`(provider: AgentProvider, plan: OpenCodePlan) throws {
         let key = OAuthCredentials(access: "key", refresh: "", expires: .max)

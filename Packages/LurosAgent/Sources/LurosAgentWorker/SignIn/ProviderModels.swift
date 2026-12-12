@@ -72,7 +72,7 @@ enum ProviderModels {
             return cached.map(\.id)
         }
         let catalog = catalogKey(provider, credentials: credentials)
-        var models = catalog.map { ModelsCatalog.models(for: $0).map(\.id) } ?? []
+        var models = catalog.map { ModelCatalogIndex.providerModels(for: $0).map(\.id) } ?? []
         if provider == .antigravity {
             for supplement in AntigravityCatalogSupplement.entries where !models.contains(supplement.id) {
                 models.insert(supplement.id, at: 0)
@@ -115,7 +115,7 @@ enum ProviderModels {
         let catalog = catalogKey(provider, credentials: credentials)
         var efforts: [String: [AgentReasoningEffort]] = [:]
         if let catalog {
-            for model in ModelsCatalog.models(for: catalog) where model.reasoning {
+            for model in ModelCatalogIndex.providerModels(for: catalog) where model.reasoning {
                 efforts[model.id] = supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
             }
         }
