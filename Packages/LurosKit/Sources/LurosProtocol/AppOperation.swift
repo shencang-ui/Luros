@@ -64,6 +64,10 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case applicationRemove
     case respring
     case approvalDigestState
+    /// In-app self-update of `com.fluoxetine.luros`, app caller only.
+    case selfUpdate
+    case selfUpdateStatus
+    case relaunchApp
 
     case fileRead
     case protectedEditOpen
@@ -238,7 +242,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .extensionList, .projectCreate, .projectCheck, .projectRename, .projectConfigureObfuscation, .projectDelete: .project
         case .buildStart, .buildAttach, .buildCancel: .build
         case .installPackage, .removePackage, .installationList, .applicationList, .applicationRemove,
-             .respring, .approvalDigestState: .install
+             .respring, .approvalDigestState, .selfUpdate, .selfUpdateStatus, .relaunchApp: .install
         case .fileRead, .protectedEditOpen, .protectedEditCommit: .files
         case .ptyOpen, .ptyAttach, .ptyResize, .ptyClose: .terminal
         case .logStream, .crashList, .crashOpen, .crashSymbolicate: .logs
@@ -320,6 +324,9 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .applicationRemove: ApplicationRemoveRequest.self
         case .respring: RespringRequest.self
         case .approvalDigestState: ApprovalDigestStateRequest.self
+        case .selfUpdate: SelfUpdateRequest.self
+        case .selfUpdateStatus: SelfUpdateStatusRequest.self
+        case .relaunchApp: RelaunchAppRequest.self
         case .fileRead: FileReadRequest.self
         case .protectedEditOpen: ProtectedEditOpenRequest.self
         case .protectedEditCommit: ProtectedEditCommitRequest.self

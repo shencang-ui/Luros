@@ -61,6 +61,8 @@ final class ComposerChoiceSheet: UIViewController {
     /// Each row with the height it asks for: a row sizes itself to its text,
     /// which needs the width it is given, and the stack asks before it has one.
     private var rows: [(row: ChoiceRow, height: NSLayoutConstraint)] = []
+    private var liquidGlassView: LiquidGlassView?
+    weak var backdropSourceView: UIView?
     private static let margin: CGFloat = 16
 
     init(heading: String, groups: [Group]) {
@@ -76,10 +78,20 @@ final class ComposerChoiceSheet: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if #available(iOS 26, *) {
-            view.backgroundColor = .clear
-        } else {
-            view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = .clear
+        if #unavailable(iOS 26) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.sheet()),
+                shape: .roundedRect(cornerRadius: 28, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            glass.backdropSourceView = backdropSourceView ?? presentingViewController?.view
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.sheet() }
+            view.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidGlassView = glass
         }
 
         let titleLabel = UILabel()
@@ -262,11 +274,20 @@ final class ComposerChoiceSheet: UIViewController {
         return height
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let liquidGlassView {
+            liquidGlassView.backdropSourceView = backdropSourceView ?? presentingViewController?.view
+            liquidGlassView.setNeedsBackdropUpdate()
+        }
+    }
+
     /// Presents `sheet` from `presenter`: a card of the sheet's own height on a
     /// phone, a form sheet of it on a window wide enough for one.
     static func present(_ sheet: ComposerChoiceSheet, from presenter: UIViewController) {
         // The card needs the bottom of the screen, which the keyboard is on.
         presenter.view.endEditing(true)
+        sheet.backdropSourceView = (presenter as? ChatController)?.backdropSourceView ?? presenter.view
         if presenter.viewIfLoaded?.window?.traitCollection.horizontalSizeClass == .compact {
             sheet.modalPresentationStyle = .pageSheet
             if let controller = sheet.sheetPresentationController {
@@ -274,6 +295,7 @@ final class ComposerChoiceSheet: UIViewController {
                     min(context.maximumDetentValue, height)
                 }]
                 controller.prefersGrabberVisible = true
+                controller.preferredCornerRadius = 28
                 controller.prefersEdgeAttachedInCompactHeight = true
             }
         } else {
@@ -298,7 +320,15 @@ private final class ChoiceRow: UIControl {
 
     init(title: String, detail: String?, chosen: Bool) {
         super.init(frame: .zero)
-        backgroundColor = .tertiarySystemFill
+        if #available(iOS 26, *) {
+            backgroundColor = .tertiarySystemFill
+        } else {
+            backgroundColor = chosen
+                ? UIColor.label.withAlphaComponent(0.14)
+                : UIColor.label.withAlphaComponent(0.06)
+            layer.borderWidth = 0.5
+            layer.borderColor = UIColor.label.withAlphaComponent(chosen ? 0.20 : 0.08).cgColor
+        }
         layer.cornerRadius = 10
         layer.cornerCurve = .continuous
 

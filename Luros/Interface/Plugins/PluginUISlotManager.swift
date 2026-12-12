@@ -418,13 +418,46 @@ final class PluginGlobalBannerView: UIView {
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let actionButton = UIButton(type: .system)
+    private var liquidGlassView: LiquidGlassView?
     private var currentItem: PluginBannerItem?
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 12
+        clipsToBounds = false
+        layer.cornerRadius = 16
         layer.cornerCurve = .continuous
-        layer.borderWidth = 1.0 / UIScreen.main.scale
+        if #unavailable(iOS 26) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.12)),
+                shape: .roundedRect(cornerRadius: 16, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            insertSubview(glass, at: 0)
+            glass.frame = bounds
+            glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            liquidGlassView = glass
+            layer.borderWidth = 0
+        } else {
+            layer.borderWidth = 1.0 / UIScreen.main.scale
+        }
+
+        if let liquidGlassView {
+            LiquidGlassPreset.bind(liquidGlassView) { [weak self] in
+                if let item = self?.currentItem {
+                    let tint = PluginSlotColor.resolve(item.color)
+                    return LiquidGlassPreset.tinted(tint, intensity: 0.18, shadowOpacity: 0.12)
+                }
+                return LiquidGlassPreset.control(shadowOpacity: 0.12)
+            }
+        }
 
         titleLabel.font = .preferredFont(forTextStyle: .footnote).withTraits(.traitBold)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -471,8 +504,13 @@ final class PluginGlobalBannerView: UIView {
         }
         isHidden = false
         let tint = PluginSlotColor.resolve(item.color)
-        backgroundColor = tint.withAlphaComponent(0.14)
-        layer.borderColor = tint.withAlphaComponent(0.35).cgColor
+        if let liquidGlassView {
+            backgroundColor = .clear
+            liquidGlassView.configuration = LiquidGlassPreset.tinted(tint, intensity: 0.18, shadowOpacity: 0.12)
+        } else {
+            backgroundColor = tint.withAlphaComponent(0.14)
+            layer.borderColor = tint.withAlphaComponent(0.35).cgColor
+        }
         titleLabel.text = item.title
         titleLabel.textColor = tint
         detailLabel.text = item.detail

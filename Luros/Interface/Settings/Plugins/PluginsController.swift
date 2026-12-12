@@ -340,7 +340,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
                 config.secondaryText = String(localized: "Allow granted plugins to inspect and modify the interface")
                 cell.accessoryType = .none
                 cell.selectionStyle = .none
-                let toggle = UISwitch()
+                let toggle = LurosSwitch.make()
                 toggle.isOn = PluginStore.shared.readState().nativeMasterOn
                 toggle.accessibilityLabel = String(localized: "Native Capability")
                 toggle.addAction(UIAction { [weak toggle] _ in
@@ -386,7 +386,7 @@ final class PluginsController: TableController, UIDocumentPickerDelegate {
             config.image = UIImage(systemName: "puzzlepiece.extension")
             cell.contentConfiguration = config
 
-            let toggle = UISwitch()
+            let toggle = LurosSwitch.make()
             toggle.isOn = summary.enabled
             toggle.accessibilityLabel = String(localized: "Enable \(summary.manifest.localizedName())")
             toggle.addAction(UIAction { [weak self, weak toggle] _ in
@@ -615,7 +615,7 @@ final class PluginDetailController: TableController {
                 var config = UIListContentConfiguration.cell()
                 config.text = title
                 cell.contentConfiguration = config
-                let toggle = UISwitch()
+                let toggle = LurosSwitch.make()
                 toggle.isOn = current?.boolValue ?? false
                 toggle.accessibilityLabel = title
                 toggle.addAction(UIAction { [weak self, weak toggle] _ in
@@ -641,7 +641,7 @@ final class PluginDetailController: TableController {
             config.secondaryTextProperties.numberOfLines = 2
             cell.contentConfiguration = config
             cell.selectionStyle = .none
-            let toggle = UISwitch()
+            let toggle = LurosSwitch.make()
             toggle.isOn = PluginStore.shared.nativeGranted(pluginID: summary.manifest.id)
             toggle.accessibilityLabel = String(localized: "Grant Native Access")
             toggle.addAction(UIAction { [weak self, weak toggle] _ in

@@ -22,6 +22,8 @@ final class MessageActionSheet: UIViewController {
     private let actions: [Action]
     private let scrollView = UIScrollView()
     private let stack = UIStackView()
+    private var liquidGlassView: LiquidGlassView?
+    weak var backdropSourceView: UIView?
     private static let margin: CGFloat = 20
 
     init(title: String, preview: String?, actions: [Action]) {
@@ -38,10 +40,20 @@ final class MessageActionSheet: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if #available(iOS 26, *) {
-            view.backgroundColor = .clear
-        } else {
-            view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = .clear
+        if #unavailable(iOS 26) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.sheet()),
+                shape: .roundedRect(cornerRadius: 28, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            glass.backdropSourceView = backdropSourceView ?? presentingViewController?.view
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.sheet() }
+            view.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidGlassView = glass
         }
         stack.axis = .vertical
         stack.spacing = 8
@@ -123,8 +135,17 @@ final class MessageActionSheet: UIViewController {
         return ceil(fitted.height) + 24 + 16
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let liquidGlassView {
+            liquidGlassView.backdropSourceView = backdropSourceView ?? presentingViewController?.view
+            liquidGlassView.setNeedsBackdropUpdate()
+        }
+    }
+
     /// Presents `sheet` from `presenter`, sized as the type says.
     static func present(_ sheet: MessageActionSheet, from presenter: UIViewController) {
+        sheet.backdropSourceView = (presenter as? ChatController)?.backdropSourceView ?? presenter.view
         let window = presenter.view.window
         let width = min(window?.bounds.width ?? 390, 540)
         if window?.traitCollection.horizontalSizeClass == .compact {
@@ -135,6 +156,7 @@ final class MessageActionSheet: UIViewController {
                     return min(context.maximumDetentValue, sheet.contentHeight(width: width))
                 }]
                 controller.prefersGrabberVisible = true
+                controller.preferredCornerRadius = 28
                 controller.prefersEdgeAttachedInCompactHeight = true
             }
         } else {
@@ -160,6 +182,8 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
     /// The keyboard's frame notifications: what it covers is inset into the
     /// text, and the sheet grows so the words at the bottom are reachable.
     private var keyboardObservers: [NSObjectProtocol] = []
+    private var liquidGlassView: LiquidGlassView?
+    weak var backdropSourceView: UIView?
     /// A queue edit stays on screen if its atomic host update fails.
     var onCommit: ((String) async throws -> Void)?
 
@@ -180,10 +204,20 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        if #available(iOS 26, *) {
-            view.backgroundColor = .clear
-        } else {
-            view.backgroundColor = .systemBackground
+        view.backgroundColor = .clear
+        if #unavailable(iOS 26) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.sheet()),
+                shape: .roundedRect(cornerRadius: 28, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            glass.backdropSourceView = backdropSourceView ?? navigationController?.presentingViewController?.view ?? presentingViewController?.view
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.sheet() }
+            view.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidGlassView = glass
         }
         textView.text = initialText
         textView.font = .preferredFont(forTextStyle: .body)
@@ -291,6 +325,12 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if let liquidGlassView {
+            liquidGlassView.backdropSourceView = backdropSourceView
+                ?? navigationController?.presentingViewController?.view
+                ?? presentingViewController?.view
+            liquidGlassView.setNeedsBackdropUpdate()
+        }
         textView.becomeFirstResponder()
     }
 
@@ -320,6 +360,7 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
     }
 
     static func present(_ sheet: EditMessageSheet, from presenter: UIViewController) {
+        sheet.backdropSourceView = (presenter as? ChatController)?.backdropSourceView ?? presenter.view
         let navigation = UINavigationController(rootViewController: sheet)
         if #available(iOS 26, *) {
             let appearance = UINavigationBarAppearance()
@@ -332,6 +373,7 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
             navigation.modalPresentationStyle = .pageSheet
             navigation.sheetPresentationController?.detents = [.medium(), .large()]
             navigation.sheetPresentationController?.prefersGrabberVisible = true
+            navigation.sheetPresentationController?.preferredCornerRadius = 28
         } else {
             navigation.modalPresentationStyle = .formSheet
             navigation.preferredContentSize = CGSize(width: 540, height: 420)

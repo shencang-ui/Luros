@@ -1,8 +1,25 @@
+import Metal
+import QuartzCore
+import simd
 import UIKit
 
 /// VariableBlur's alpha-mask CAFilter approach, on a backdrop UIKit does not reconfigure.
 /// Reference: https://github.com/nikstar/VariableBlur
-final class ChatTopBlurView: UIView {
+final class ChatTopBlurView: UIView, LiquidGlassRenderable {
+    private struct RenderFingerprint: Equatable {
+        var backdropGeneration: UInt64
+        var originX: Int
+        var originY: Int
+        var width: Int
+        var height: Int
+        var viewWidth: Int
+        var viewHeight: Int
+        var background: ChatBackground
+        var userInterfaceStyle: UIUserInterfaceStyle
+    }
+
+    private static let featherTail: CGFloat = 20.0
+
     /// The backdrop is only worth having where the variable blur can read it.
     /// Before iOS 26 that filter does not exist, and a backdrop layer left
     /// with no filter to run draws itself as one opaque sheet in the page's
@@ -21,23 +38,36 @@ final class ChatTopBlurView: UIView {
         didSet { updateFrost() }
     }
 
+    /// Shared backdrop source refracted by the Metal progressive variable blur on iOS 16–25.
+    weak var backdropSourceView: UIView? {
+        didSet {
+            guard backdropSourceView !== oldValue else { return }
+            needsRender = true
+            LiquidGlassScheduler.shared.wake(minimumDuration: 0.30)
+        }
+    }
+
     private let frost = CAGradientLayer()
-    /// Before iOS 26 there is no variable blur to ask for: a material under a
-    /// mask that fades it out does the same thing, and the frost below is what
-    /// only the newer system needs.
-    private var blurView: UIVisualEffectView?
-    private var blurMask: CAGradientLayer?
-    /// Over the material: the sheet's own colour, thinning downwards. The
-    /// material alone is still see-through over a bright picture, and the bar
-    /// has to read as the frosted edge of the page, not as a window onto it.
+    private var metalLayer: CAMetalLayer?
+    private var needsRender = true
+    private var lastFingerprint: RenderFingerprint?
+    /// Opaque fallback veil for Reduce Transparency (and when Metal is unavailable) before iOS 26.
     private var veil: TintVeil?
     private var variableBlurFilter: NSObject?
     private var observer: NSObjectProtocol?
+
+    // MARK: - LiquidGlassRenderable
+
+    var glassLayerForExclusion: CALayer { layer }
+    var glassHostView: UIView { self }
+    var isEffectivelyVisible: Bool { LiquidGlassHelpers.isEffectivelyVisible(self) }
+    var requiresContinuousTick: Bool { false }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         isAccessibilityElement = false
+        isOpaque = false
         backgroundColor = .clear
         frost.locations = [0, 1]
         layer.addSublayer(frost)
@@ -48,24 +78,24 @@ final class ChatTopBlurView: UIView {
         ) { [weak self] _ in
             self?.updateFrost()
         }
-        updateFrost()
         guard #available(iOS 26, *) else {
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
-            blur.isUserInteractionEnabled = false
-            blur.isAccessibilityElement = false
-            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            let mask = CAGradientLayer()
-            mask.colors = [UIColor.black.cgColor, UIColor.clear.cgColor]
-            mask.locations = [0, 1]
-            blur.layer.mask = mask
-            addSubview(blur)
+            clipsToBounds = false
+            if let engine = LiquidGlassEngine.shared {
+                let mLayer = CAMetalLayer()
+                mLayer.device = engine.device
+                mLayer.pixelFormat = .bgra8Unorm
+                mLayer.isOpaque = false
+                mLayer.framebufferOnly = true
+                mLayer.allowsNextDrawableTimeout = false
+                mLayer.contentsScale = metalContentsScale()
+                layer.addSublayer(mLayer)
+                self.metalLayer = mLayer
+            }
             let veil = TintVeil()
             veil.isUserInteractionEnabled = false
             veil.isAccessibilityElement = false
             veil.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             addSubview(veil)
-            blurView = blur
-            blurMask = mask
             self.veil = veil
             updateFrost()
             return
@@ -94,6 +124,11 @@ final class ChatTopBlurView: UIView {
 
     deinit {
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if #unavailable(iOS 26) {
+            Task { @MainActor in
+                LiquidGlassScheduler.shared.updateDisplayLinkState()
+            }
+        }
     }
 
     @available(*, unavailable)
@@ -101,19 +136,49 @@ final class ChatTopBlurView: UIView {
         fatalError("Use init(frame:)")
     }
 
+    private func metalContentsScale() -> CGFloat {
+        let displayScale = traitCollection.displayScale > 0 ? traitCollection.displayScale : UIScreen.main.scale
+        return min(displayScale, 2.0)
+    }
+
+    private var canvasBoundsForMetal: CGRect {
+        guard bounds.width > 0, bounds.height > 0 else { return bounds }
+        return CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + Self.featherTail)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frost.frame = bounds
-        blurView?.frame = bounds
-        blurMask?.frame = bounds
         veil?.frame = bounds
+        if let metalLayer {
+            let canvas = canvasBoundsForMetal
+            let scale = metalContentsScale()
+            let drawableSize = CGSize(
+                width: max(2, canvas.width * scale),
+                height: max(2, canvas.height * scale)
+            )
+            if metalLayer.frame != canvas || metalLayer.contentsScale != scale || metalLayer.drawableSize != drawableSize {
+                metalLayer.frame = canvas
+                metalLayer.contentsScale = scale
+                metalLayer.drawableSize = drawableSize
+                needsRender = true
+            }
+        }
         CATransaction.commit()
+        if #unavailable(iOS 26), window != nil {
+            LiquidGlassScheduler.shared.wake(minimumDuration: 0.30)
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        if #unavailable(iOS 26), traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            lastFingerprint = nil
+            needsRender = true
+            LiquidGlassBackdropCache.shared.scheduleAppearanceRefresh()
+        }
         updateFrost()
     }
 
@@ -126,12 +191,6 @@ final class ChatTopBlurView: UIView {
             color = ChatBackgroundView.base(paper, traits: traitCollection)
                 .resolvedColor(with: traitCollection)
         case .image:
-            // The picture's own colour across its top, or the whole picture's
-            // when its top cannot be read yet, so the bar is never left with
-            // nothing but the material's white. At a low opacity the picture
-            // is only a hint of colour over the page, and the bar has to be
-            // as much of a hint: the colour is laid over the page's own at
-            // the very opacity the picture is drawn at.
             let picture = ChatBackgroundView.topTint() ?? ChatBackgroundView.pictureTint()
             let fade = CGFloat(ChatBackground.opacity)
             color = picture.map { ChatBackgroundView.over($0, on: UIColor.pageBackground, opacity: fade) }
@@ -139,20 +198,21 @@ final class ChatTopBlurView: UIView {
         }
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         layer.filters = reduceTransparency ? nil : variableBlurFilter.map { [$0] }
-        if let blurView {
-            blurView.isHidden = reduceTransparency
-            // The material is milk in light mode and thin in both, so the bar
-            // read as a window onto the page and as white rather than as the
-            // page. Its own colour, laid on all but solid and thinning only
-            // at the very bottom, is the frosted edge it should be.
+        if let veil {
             frost.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
-            veil?.gradient.locations = reduceTransparency ? [0, 0.85, 1] : [0, 0.7, 1]
-            veil?.gradient.colors = color.map {
-                [
-                    $0.cgColor,
-                    $0.withAlphaComponent(reduceTransparency ? 1.0 : 0.85).cgColor,
-                    $0.withAlphaComponent(0).cgColor,
-                ]
+            let useMetalBlur = !reduceTransparency && (metalLayer != nil)
+            metalLayer?.isHidden = !useMetalBlur
+            veil.isHidden = useMetalBlur
+            if useMetalBlur {
+                needsRender = true
+                if window != nil {
+                    LiquidGlassScheduler.shared.wake(minimumDuration: 0.30)
+                }
+                return
+            }
+            veil.gradient.locations = [0, 0.85, 1]
+            veil.gradient.colors = color.map {
+                [$0.cgColor, $0.cgColor, $0.withAlphaComponent(0).cgColor]
             } ?? [UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor]
             return
         }
@@ -166,8 +226,136 @@ final class ChatTopBlurView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if #unavailable(iOS 26) {
+            if window != nil {
+                LiquidGlassScheduler.shared.register(self)
+                needsRender = true
+                LiquidGlassScheduler.shared.wake(minimumDuration: 0.30)
+            } else {
+                LiquidGlassScheduler.shared.updateDisplayLinkState()
+            }
+            return
+        }
         guard let window, layer.isKind(of: NSClassFromString("CABackdropLayer") ?? CALayer.self) else { return }
         layer.setValue(window.traitCollection.displayScale, forKey: "scale")
+    }
+
+    func prepareAndEncode(
+        timestamp: CFTimeInterval,
+        commandBufferProvider: () -> MTLCommandBuffer?,
+        excludedLayersFor: (UIView) -> [CALayer]
+    ) -> Bool {
+        if #available(iOS 26, *) {
+            return false
+        }
+        if UIAccessibility.isReduceTransparencyEnabled {
+            return false
+        }
+        guard let engine = LiquidGlassEngine.shared,
+              let metalLayer,
+              !metalLayer.isHidden,
+              let sourceView = LiquidGlassHelpers.resolveBackdropSource(for: self, explicitSource: backdropSourceView) else {
+            return false
+        }
+
+        let canvasRect = canvasBoundsForMetal
+        guard canvasRect.width >= 4, canvasRect.height >= 4 else {
+            return false
+        }
+
+        let captureRectInSource = LiquidGlassHelpers.convertRectUsingPresentationIfActive(
+            canvasRect,
+            from: self,
+            to: sourceView
+        )
+        guard captureRectInSource.width >= 4, captureRectInSource.height >= 4 else {
+            return false
+        }
+
+        guard let entry = LiquidGlassBackdropCache.shared.entry(
+            for: sourceView,
+            mode: .automatic,
+            captureMethod: .layerRender,
+            requestedScale: 1.0,
+            timestamp: timestamp,
+            engine: engine,
+            excludingLayers: excludedLayersFor(sourceView),
+            commandBufferProvider: commandBufferProvider
+        ),
+        let blurLight = entry.blurLight,
+        let blurMedium = entry.blurMedium,
+        let blurHeavy = entry.blurHeavy else {
+            return false
+        }
+
+        let fingerprint = RenderFingerprint(
+            backdropGeneration: entry.generation,
+            originX: Int((captureRectInSource.origin.x * 4).rounded()),
+            originY: Int((captureRectInSource.origin.y * 4).rounded()),
+            width: Int((captureRectInSource.width * 4).rounded()),
+            height: Int((captureRectInSource.height * 4).rounded()),
+            viewWidth: Int((canvasRect.width * 4).rounded()),
+            viewHeight: Int((canvasRect.height * 4).rounded()),
+            background: background,
+            userInterfaceStyle: traitCollection.userInterfaceStyle
+        )
+        if !needsRender, lastFingerprint == fingerprint {
+            return false
+        }
+
+        guard let commandBuffer = commandBufferProvider() else {
+            return false
+        }
+        needsRender = false
+        lastFingerprint = fingerprint
+
+        let safeCapW = max(1.0, entry.capturedSize.width)
+        let safeCapH = max(1.0, entry.capturedSize.height)
+        let uvRect = SIMD4<Float>(
+            Float((captureRectInSource.origin.x - entry.capturedOrigin.x) / safeCapW),
+            Float((captureRectInSource.origin.y - entry.capturedOrigin.y) / safeCapH),
+            Float(captureRectInSource.width / safeCapW),
+            Float(captureRectInSource.height / safeCapH)
+        )
+
+        let tintVec: SIMD4<Float>
+        let imageMode: Float
+        switch background {
+        case .none:
+            tintVec = Self.rgbaSIMD(UIColor.pageBackground, traits: traitCollection, alphaOverride: 0.60)
+            imageMode = 0.0
+        case let .paper(paper):
+            let base = ChatBackgroundView.base(paper, traits: traitCollection)
+            tintVec = Self.rgbaSIMD(base, traits: traitCollection, alphaOverride: 0.60)
+            imageMode = 0.0
+        case .image:
+            tintVec = .zero
+            imageMode = 1.0
+        }
+
+        let solidStop = Float(max(0.55, (bounds.height - 6.0) / max(1.0, canvasRect.height)))
+        let darkHint: Float = traitCollection.userInterfaceStyle == .dark ? 1.0 : 0.0
+        var uniforms = VariableBlurUniforms(
+            uvRect: uvRect,
+            tintColor: tintVec,
+            params: SIMD4<Float>(solidStop, darkHint, imageMode, 0.0)
+        )
+
+        engine.encodeVariableBlur(
+            into: metalLayer,
+            blurLight: blurLight,
+            blurMedium: blurMedium,
+            blurHeavy: blurHeavy,
+            uniforms: &uniforms,
+            commandBuffer: commandBuffer
+        )
+        return true
+    }
+
+    private static func rgbaSIMD(_ color: UIColor, traits: UITraitCollection, alphaOverride: Float) -> SIMD4<Float> {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return SIMD4<Float>(Float(r), Float(g), Float(b), alphaOverride)
     }
 }
 

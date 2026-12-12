@@ -1180,6 +1180,163 @@ actor InstallBridge {
         }
     }
 
+    // MARK: Self-update
+
+    func selfUpdate(_ request: SelfUpdateRequest, caller: Caller, activeTasks: Int) async throws -> SelfUpdateResponse {
+        guard caller == .app else {
+            throw LurosError(.denied, "only the app may trigger a self-update")
+        }
+        if !request.forceInterruptActiveTasks, activeTasks > 0 {
+            return SelfUpdateResponse(transactionID: nil, activeTasks: activeTasks, started: false)
+        }
+        guard let digest = InstallDigest.normalized(request.digest) else {
+            throw LurosError(.badRequest, "digest must be the package's SHA-256: 64 hex digits")
+        }
+        guard CanonicalPath.isPlainRelative(request.relativePath),
+              request.relativePath.hasPrefix("Updates/"),
+              request.relativePath.hasSuffix(".deb")
+        else {
+            throw LurosError(.badRequest, "self-update packages must live under ~/Documents/com.fluoxetine.luros/Updates/")
+        }
+
+        let expectedArchitecture = AppUpdateFeed.architecture(forPath: paths.installRoot)
+        guard request.expectedArchitecture == expectedArchitecture else {
+            throw LurosError(
+                .badRequest,
+                "package architecture \(request.expectedArchitecture) does not match \(expectedArchitecture)"
+            )
+        }
+        guard let expectedVersion = SemanticVersion(request.expectedVersion) else {
+            throw LurosError(.badRequest, "invalid self-update version \(request.expectedVersion)")
+        }
+
+        if let installed = try? packages.installedPackages()[AppUpdateFeed.packageID],
+           installed.isInstalled,
+           let installedVersion = SemanticVersion(installed.version),
+           expectedVersion <= installedVersion
+        {
+            throw LurosError(
+                .conflict,
+                "Luros \(installedVersion) is already installed; cannot install \(expectedVersion)"
+            )
+        }
+
+        try await requireService()
+
+        let source = paths.dataFolder + "/" + request.relativePath
+        let stagingID = UUID().uuidString.lowercased()
+        let staged = paths.staging.appendingPathComponent("self-update-\(stagingID).deb")
+        defer { unlink(staged.path) }
+
+        let stagedDigest = try stage(from: source, to: staged)
+        guard stagedDigest == digest else {
+            throw LurosError(.conflict, "the package's SHA-256 is \(stagedDigest), not \(digest)")
+        }
+        guard let control = try readControl(staged) else {
+            throw LurosError(.badRequest, "the update package's control metadata could not be read")
+        }
+        guard control.packageID == AppUpdateFeed.packageID else {
+            throw LurosError(.denied, "refused self-update for unexpected package \(control.packageID)")
+        }
+        guard control.architecture == expectedArchitecture else {
+            throw LurosError(
+                .badRequest,
+                "the update package is for \(control.architecture ?? "unknown"), expected \(expectedArchitecture)"
+            )
+        }
+        guard SemanticVersion(control.version) == expectedVersion else {
+            throw LurosError(
+                .conflict,
+                "the update package declares version \(control.version), expected \(expectedVersion)"
+            )
+        }
+
+        let descriptor = open(staged.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            throw LurosError(.internal, "the staged update package could not be opened")
+        }
+        defer { close(descriptor) }
+
+        let transaction = UUID()
+        _ = try await service.submitInstall(transaction: transaction, descriptor: descriptor, sha256: digest)
+        return SelfUpdateResponse(
+            transactionID: transaction.uuidString.lowercased(),
+            activeTasks: activeTasks,
+            started: true
+        )
+    }
+
+    func selfUpdateStatus(_ request: SelfUpdateStatusRequest, caller: Caller) async throws -> SelfUpdateStatusResponse {
+        guard caller == .app else {
+            throw LurosError(.denied, "only the app may query self-update status")
+        }
+        guard let transaction = UUID(uuidString: request.transactionID) else {
+            throw LurosError(.badRequest, "invalid transaction id \(request.transactionID)")
+        }
+
+        let installedVersion = (try? packages.installedPackages()[AppUpdateFeed.packageID])?.version
+        let expectedVersion = SemanticVersion(request.expectedVersion)
+        let matchesInstalled = expectedVersion.flatMap { expected in
+            installedVersion.flatMap(SemanticVersion.init).map { $0 >= expected }
+        } ?? false
+
+        if let batch = try? await service.events(of: transaction, after: 0) {
+            let step = batch.events.last(where: { !$0.text.isEmpty })?.text
+                ?? batch.events.last(where: { !($0.step ?? "").isEmpty })?.step
+            switch batch.status.state {
+            case .running:
+                return SelfUpdateStatusResponse(state: .running, installedVersion: installedVersion, step: step)
+            case .succeeded:
+                return SelfUpdateStatusResponse(state: .succeeded, installedVersion: installedVersion, step: step)
+            case .failed:
+                return SelfUpdateStatusResponse(
+                    state: .failed,
+                    installedVersion: installedVersion,
+                    step: step,
+                    failureText: batch.status.failureText ?? "Installation failed."
+                )
+            case .interrupted:
+                return SelfUpdateStatusResponse(
+                    state: matchesInstalled ? .succeeded : .failed,
+                    installedVersion: installedVersion,
+                    step: step,
+                    failureText: matchesInstalled ? nil : (batch.status.failureText ?? "Installation was interrupted.")
+                )
+            }
+        }
+
+        if matchesInstalled {
+            return SelfUpdateStatusResponse(state: .succeeded, installedVersion: installedVersion)
+        }
+        return SelfUpdateStatusResponse(state: .notFound, installedVersion: installedVersion)
+    }
+
+    func relaunchApp(_ request: RelaunchAppRequest, caller: Caller) async throws {
+        guard caller == .app else {
+            throw LurosError(.denied, "only the app may request a relaunch")
+        }
+        guard request.oldPID > 1 else {
+            throw LurosError(.badRequest, "invalid process id")
+        }
+        let layout = ApplicationInstall.Layout(installRoot: paths.installRoot)
+        let oldPID = request.oldPID
+        DispatchQueue.global(qos: .userInitiated).async {
+            for _ in 0 ..< 50 {
+                if kill(oldPID, 0) != 0, errno == ESRCH {
+                    break
+                }
+                usleep(100_000)
+            }
+            usleep(350_000)
+            guard FileManager.default.isExecutableFile(atPath: layout.icli) else { return }
+            let first = try? ApplicationInstall.run(layout.icli, ["app", "launch", AppUpdateFeed.packageID])
+            if first?.status != 0 {
+                usleep(800_000)
+                _ = try? ApplicationInstall.run(layout.icli, ["app", "launch", AppUpdateFeed.packageID])
+            }
+        }
+    }
+
     // MARK: Helpers
 
     /// Relays irisind's events into the task until the transaction ends.

@@ -12,6 +12,16 @@ must outlive the app with unbounded memory lives in a child launchd never
 sized, and nothing on the wire is a command. The child is `lurosd-session`,
 the same executable in session mode; the workers are its children.
 
+## On-device work in this workspace
+
+`luros-project.json` runs `Scripts/build-on-device.sh --flavor dev`. Use
+`luros_project_build` with `configuration: release` to reuse the on-device
+`dev-release-arm64` cache; the Luros app still uses incremental Swift
+compilation. See `Documents/OnDeviceBuild.md` for the rest of the build workflow.
+The workspace installer treats `com.fluoxetine.luros.dev` as protected; a
+successful build is not an installation. Visual checks require a separately
+installed current build of Luros Dev.
+
 ## Hard rules
 
 - **The checklist comes before the code.** `CHECKLIST.md` is every one-time

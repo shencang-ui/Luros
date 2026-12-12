@@ -35,6 +35,20 @@ enum InstallHandler: DomainHandler {
             await request.serve(ApprovalDigestStateRequest.self) { query in
                 try await host.approvals.state(of: query.digest, kind: query.kind, project: query.projectID)
             }
+        case .selfUpdate:
+            await request.serve(SelfUpdateRequest.self) { update in
+                let activeTasks = await host.registry.activeCount
+                return try await host.install.selfUpdate(update, caller: request.caller, activeTasks: activeTasks)
+            }
+        case .selfUpdateStatus:
+            await request.serve(SelfUpdateStatusRequest.self) { status in
+                try await host.install.selfUpdateStatus(status, caller: request.caller)
+            }
+        case .relaunchApp:
+            await request.serve(RelaunchAppRequest.self) { relaunch in
+                try await host.install.relaunchApp(relaunch, caller: request.caller)
+                return Acknowledged()
+            }
         default:
             request.fail(LurosError(.badRequest, "\(request.operation.rawValue) is not an install operation"))
         }

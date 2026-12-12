@@ -11,19 +11,47 @@ import UIKit
 final class SidebarFooterRow: UIView {
     private let action: () -> Void
     private let surface = UIView()
+    private var liquidGlassView: LiquidGlassView?
     private var observer: NSObjectProtocol?
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
+
+    var backdropCaptureMethod: LiquidGlassCaptureMethod {
+        get { liquidGlassView?.captureMethod ?? .layerRender }
+        set { liquidGlassView?.captureMethod = newValue }
+    }
 
     init(symbol: String, title: String, action: @escaping () -> Void) {
         self.action = action
         super.init(frame: .zero)
         // The sidebar itself carries the floating glass layer; rows inside it
-        // stay on standard semantic fills rather than stacking glass on glass.
+        // stay on standard semantic fills on iOS 26+ and use a soft Liquid Glass
+        // surface on iOS 16-25.
+        clipsToBounds = false
         surface.isUserInteractionEnabled = false
-        surface.layer.cornerRadius = 12
+        surface.layer.cornerRadius = 16
         surface.layer.cornerCurve = .continuous
         surface.clipsToBounds = true
         addSubview(surface)
         surface.snp.makeConstraints { x in x.edges.equalToSuperview() }
+        if #unavailable(iOS 26) {
+            let config = LiquidGlassPreset.control(shadowOpacity: 0.08)
+            let glass = LiquidGlassView(
+                style: .custom(config),
+                shape: .roundedRect(cornerRadius: 16, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.control(shadowOpacity: 0.08) }
+            addSubview(glass)
+            glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
+            liquidGlassView = glass
+        }
         observer = NotificationCenter.default.addObserver(
             forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
             object: nil,
@@ -102,7 +130,14 @@ final class SidebarFooterRow: UIView {
     @objc private dynamic func applySurfaceAppearance() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
-        surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
+        if let liquidGlassView {
+            liquidGlassView.isHidden = reduceTransparency
+            surface.isHidden = !reduceTransparency
+            surface.backgroundColor = .secondarySystemGroupedBackground
+        } else {
+            surface.isHidden = false
+            surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
+        }
         surface.layer.borderWidth = (reduceTransparency || highContrast)
             ? Hairline.length(for: self)
             : 0

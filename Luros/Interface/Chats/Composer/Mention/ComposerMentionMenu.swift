@@ -5,21 +5,49 @@ import UIKit
 /// the message.
 final class ComposerMentionMenu: UIView {
     private let tableView = UITableView(frame: .zero, style: .plain)
+    private var glassEffectView: UIVisualEffectView?
+    private var liquidGlassView: LiquidGlassView?
+    private let contentHost: UIView
     private(set) var state: ComposerMentionState = .idle
 
     var onPick: ((String) -> Void)?
 
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
+
     private let rowHeight: CGFloat = 36
 
     override init(frame: CGRect) {
+        if #available(iOS 26, *) {
+            let effect = UIVisualEffectView(effect: UIGlassEffect())
+            effect.layer.cornerRadius = ComposerMetrics.Radius.lg
+            effect.layer.cornerCurve = .continuous
+            effect.clipsToBounds = true
+            glassEffectView = effect
+            contentHost = effect.contentView
+        } else {
+            let liquidGlass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.surface(shadowOpacity: 0.16)),
+                shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.lg, continuous: true),
+                isInteractive: false
+            )
+            liquidGlass.captureScale = 1.0
+            LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.16) }
+            liquidGlassView = liquidGlass
+            contentHost = liquidGlass.contentView
+        }
         super.init(frame: frame)
 
-        backgroundColor = .secondarySystemGroupedBackground
-        layer.cornerRadius = ComposerMetrics.Radius.lg
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 1 / UIScreen.main.scale
-        layer.borderColor = UIColor.separator.cgColor
-        clipsToBounds = true
+        backgroundColor = .clear
+        clipsToBounds = false
+        if let glassEffectView {
+            addSubview(glassEffectView)
+        } else if let liquidGlassView {
+            addSubview(liquidGlassView)
+        }
 
         tableView.dataSource = self
         tableView.delegate = self
@@ -29,7 +57,7 @@ final class ComposerMentionMenu: UIView {
         )
         tableView.rowHeight = rowHeight
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "mention")
-        addSubview(tableView)
+        contentHost.addSubview(tableView)
     }
 
     @available(*, unavailable)
@@ -80,7 +108,9 @@ final class ComposerMentionMenu: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        tableView.frame = bounds.insetBy(dx: 0, dy: ComposerMetrics.Spacing.xs)
+        glassEffectView?.frame = bounds
+        liquidGlassView?.frame = bounds
+        tableView.frame = contentHost.bounds.insetBy(dx: 0, dy: ComposerMetrics.Spacing.xs)
     }
 }
 
@@ -91,6 +121,8 @@ extension ComposerMentionMenu: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "mention", for: indexPath)
+        cell.backgroundColor = .clear
+        cell.contentView.backgroundColor = .clear
         var content = cell.defaultContentConfiguration()
         content.text = rows[indexPath.row]
         content.textProperties.font = .preferredFont(forTextStyle: .footnote)

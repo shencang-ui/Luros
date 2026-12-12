@@ -17,7 +17,7 @@ final class GitCommitDialogController: UIViewController {
     private let chipRow = UIStackView()
     private let field = UITextView()
     private let placeholder = UILabel()
-    private let amendSwitch = UISwitch()
+    private let amendSwitch = LurosSwitch.make()
     private let generateButton = UIButton(type: .system)
     private var generating = false {
         didSet { updateGenerateButton() }

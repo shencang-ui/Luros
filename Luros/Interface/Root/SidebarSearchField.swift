@@ -22,7 +22,19 @@ final class SidebarSearchField: UIView {
     }
 
     private let surface = UIView()
+    private var liquidGlassView: LiquidGlassView?
     private var observer: NSObjectProtocol?
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
+
+    var backdropCaptureMethod: LiquidGlassCaptureMethod {
+        get { liquidGlassView?.captureMethod ?? .layerRender }
+        set { liquidGlassView?.captureMethod = newValue }
+    }
 
     private let field = UITextField().then {
         $0.borderStyle = .none
@@ -54,15 +66,29 @@ final class SidebarSearchField: UIView {
     init(placeholder: String.LocalizationValue) {
         super.init(frame: .zero)
         field.placeholder = String(localized: placeholder)
-        // Stay on a semantic fill inside the sidebar's own glass layer.
+        // Stay on a semantic fill inside the sidebar's own glass layer on iOS 26+,
+        // and use a subtle capsule Liquid Glass surface on iOS 16-25.
+        clipsToBounds = false
         surface.isUserInteractionEnabled = false
         surface.layer.cornerRadius = 20
         surface.layer.cornerCurve = .continuous
         surface.clipsToBounds = true
         addSubview(surface)
         surface.snp.makeConstraints { x in x.edges.equalToSuperview() }
-        // A capsule whatever it is laid out at.
-        clipsToBounds = true
+        if #unavailable(iOS 26) {
+            let config = LiquidGlassPreset.control(shadowOpacity: 0.08)
+            let glass = LiquidGlassView(
+                style: .custom(config),
+                shape: .capsule,
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.control(shadowOpacity: 0.08) }
+            addSubview(glass)
+            glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
+            liquidGlassView = glass
+        }
         observer = NotificationCenter.default.addObserver(
             forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
             object: nil,
@@ -122,6 +148,7 @@ final class SidebarSearchField: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         surface.layer.cornerRadius = min(22, bounds.height / 2)
+        liquidGlassView?.frame = bounds
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -132,7 +159,14 @@ final class SidebarSearchField: UIView {
     @objc private dynamic func applySurfaceAppearance() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
-        surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
+        if let liquidGlassView {
+            liquidGlassView.isHidden = reduceTransparency
+            surface.isHidden = !reduceTransparency
+            surface.backgroundColor = .secondarySystemGroupedBackground
+        } else {
+            surface.isHidden = false
+            surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
+        }
         surface.layer.borderWidth = (reduceTransparency || highContrast)
             ? Hairline.length(for: self)
             : 0

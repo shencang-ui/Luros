@@ -24,20 +24,46 @@ final class SidebarWorkspacesController: UIViewController {
     private var current: ProjectSummary?
     private var chats: [ChatSummary] = []
 
-    private lazy var newButton = UIButton(configuration: .plain()).then {
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = String(localized: "New Project")
-        configuration.image = UIImage(systemName: "plus")
-        configuration.imagePadding = 6
-        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-        $0.configuration = configuration
-        $0.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
-        $0.setContentHuggingPriority(.required, for: .horizontal)
-        $0.addAction(
+    private lazy var newButton: UIButton = {
+        let button: UIButton
+        if #available(iOS 26, *) {
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = String(localized: "New Project")
+            configuration.image = UIImage(systemName: "plus")
+            configuration.imagePadding = 6
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
+            let plain = UIButton(configuration: configuration)
+            plain.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
+            button = plain
+        } else {
+            let glassButton = LiquidGlassBarButton(
+                shape: .capsule(height: 32),
+                image: UIImage(systemName: "plus"),
+                title: String(localized: "New Project"),
+                pointSize: 13
+            )
+            glassButton.backdropSourceView = pendingBackdropSourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+            button = glassButton
+        }
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.addAction(
             UIAction { [weak self] _ in self?.onCreate?() },
             for: .touchUpInside,
         )
+        return button
+    }()
+
+    private weak var pendingBackdropSourceView: UIView?
+
+    func setBackdropSourceView(_ sourceView: UIView?) {
+        pendingBackdropSourceView = sourceView
+        guard isViewLoaded else { return }
+        if let glassButton = newButton as? LiquidGlassBarButton {
+            glassButton.backdropSourceView = sourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+        }
     }
 
     private let tableView = FirstFillTableView(frame: .zero, style: .insetGrouped).then {
@@ -65,7 +91,11 @@ final class SidebarWorkspacesController: UIViewController {
         newButton.snp.makeConstraints { x in
             x.top.equalToSuperview().offset(4)
             x.trailing.equalToSuperview().offset(-16)
-            x.height.equalTo(28)
+            if #available(iOS 26, *) {
+                x.height.equalTo(28)
+            } else {
+                x.height.equalTo(32)
+            }
         }
         tableView.snp.makeConstraints { x in
             x.top.equalTo(newButton.snp.bottom).offset(4)

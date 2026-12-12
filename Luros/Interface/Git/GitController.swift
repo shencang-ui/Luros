@@ -15,6 +15,7 @@ protocol GitPageHost: AnyObject {
     func gitOpenCredentials()
     /// Shows a diff as the system's sheet, over everything the page has up.
     func gitShowDiff(_ page: UIViewController)
+    func gitInvalidateTabsBackdrop(force: Bool)
 }
 
 /// What every page shares: the session and the screen it sits in.
@@ -55,6 +56,8 @@ final class GitController: UIViewController {
     }
 
     private var currentTab = 0
+    private var lastTabsBackdropInvalidation: CFTimeInterval = 0
+    private var trailingTabsInvalidation: DispatchWorkItem?
 
     // MARK: - Views
 
@@ -154,11 +157,15 @@ final class GitController: UIViewController {
         buildPager()
 
         scroll.delegate = self
+        tabs.backdropSourceView = scroll
         session.onChange = { [weak self] in
             guard let self else { return }
             self.refreshButton.isEnabled = !self.busy && !self.isLoading
             for page in self.pages {
                 (page as? GitPage)?.applySession()
+            }
+            if #unavailable(iOS 26) {
+                LiquidGlass.invalidateBackdrop(for: self.scroll)
             }
         }
 
@@ -677,6 +684,28 @@ extension GitController: GitPageHost {
             sheet.preferredCornerRadius = 28
         }
         present(page, animated: true)
+    }
+
+    func gitInvalidateTabsBackdrop(force: Bool = false) {
+        if #available(iOS 26, *) { return }
+        let now = CACurrentMediaTime()
+        if force || (now - lastTabsBackdropInvalidation) >= (1.0 / 60.0) {
+            trailingTabsInvalidation?.cancel()
+            trailingTabsInvalidation = nil
+            lastTabsBackdropInvalidation = now
+            LiquidGlass.invalidateBackdrop(for: scroll)
+            return
+        }
+        trailingTabsInvalidation?.cancel()
+        let scrollRef = scroll
+        let work = DispatchWorkItem { [weak self, weak scrollRef] in
+            guard let self, let scrollRef else { return }
+            self.lastTabsBackdropInvalidation = CACurrentMediaTime()
+            self.trailingTabsInvalidation = nil
+            LiquidGlass.invalidateBackdrop(for: scrollRef)
+        }
+        trailingTabsInvalidation = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: work)
     }
 }
 

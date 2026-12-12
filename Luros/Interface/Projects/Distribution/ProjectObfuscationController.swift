@@ -141,7 +141,7 @@ final class ProjectObfuscationController: TableController {
         cell.contentConfiguration = content
         cell.selectionStyle = .none
         cell.accessoryType = .none
-        let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
+        let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
         toggle.isOn = value.isOn
         toggle.isEnabled = value.enabled
         // the row's text names the switch, which has no text of its own

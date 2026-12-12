@@ -9,7 +9,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?,
     ) -> Bool {
-        ExecutableWatch.start {
+        let presentExecutableWatchAlert = {
             let alert = UIAlertController(
                 title: String(localized: "Luros Updated or Removed"),
                 message: String(localized: "Quit to apply the change, or keep using this version for now."),
@@ -20,6 +20,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                 QuietExit.run()
             })
             Self.presentWhenActive(alert, in: application)
+        }
+        AppUpdateManager.shared.onDeferredExecutableWatchAlert = presentExecutableWatchAlert
+        ExecutableWatch.start {
+            guard !AppUpdateManager.shared.shouldSuppressExecutableWatchAlert() else { return }
+            presentExecutableWatchAlert()
         }
         // before anything reads the data folder
         let recovered = DataFolder.container.flatMap { ContainerDataFolder.recover(from: $0, into: .app) }

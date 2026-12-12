@@ -806,6 +806,7 @@ def parse_xcodeproj_targets(pbxproj_path: Path) -> list[TargetSpec]:
                 "Security", "SafariServices", "LocalAuthentication", "AVFoundation",
                 "CoreFoundation", "Metal", "MetalKit", "IOSurface", "CoreImage",
                 "ImageIO", "MobileCoreServices", "SystemConfiguration", "Network",
+                "CoreMotion",
             ])
             spec.weak_frameworks.extend(["TipKit", "WidgetKit", "ActivityKit", "AppIntents"])
         elif prod_name == "lurosd":

@@ -25,7 +25,7 @@ final class PromptInjectionController: TableController, UITextViewDelegate {
         self?.cell(in: table, row: row)
     }
 
-    private let switchView = UISwitch()
+    private let switchView = LurosSwitch.make()
     private let textView = UITextView()
     private let placeholder = UILabel()
     private lazy var textCell = fieldCell(textView, minimumHeight: 220)

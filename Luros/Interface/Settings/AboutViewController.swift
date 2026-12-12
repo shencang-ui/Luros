@@ -1,3 +1,4 @@
+import LurosCore
 import SnapKit
 import UIKit
 
@@ -11,9 +12,25 @@ final class AboutViewController: UITableViewController {
     private enum Row: Int, CaseIterable {
         /// This build's version and build number, read-only.
         case version
+        case checkForUpdates
+        case sourceCode
         case licenses
         case logs
     }
+
+    private static let repositoryURL = URL(string: "https://github.com/1103945342/Luros")!
+    private static let repositoryDisplayText = "github.com/1103945342/Luros"
+
+    private enum UpdateRowState {
+        case idle
+        case checking
+        case upToDate
+        case available(AppUpdateRelease)
+        case failed(String)
+    }
+
+    private var updateState: UpdateRowState = .idle
+    private var checkTask: Task<Void, Never>?
 
     /// Luros · A loom in your palm — the hand makes the thing.
     private static let slogan = String(localized: "Luros · A loom in your palm")
@@ -98,6 +115,7 @@ final class AboutViewController: UITableViewController {
         guard let row = Row(rawValue: indexPath.row) else { return cell }
         var content = UIListContentConfiguration.valueCell()
         cell.accessoryType = .disclosureIndicator
+        cell.accessoryView = nil
         cell.selectionStyle = .default
         switch row {
         case .version:
@@ -109,6 +127,31 @@ final class AboutViewController: UITableViewController {
             content.leadingGlyph(.version)
             cell.accessoryType = .none
             cell.selectionStyle = .none
+        case .checkForUpdates:
+            content.text = String(localized: "Check for Updates")
+            content.leadingGlyph(.update)
+            switch updateState {
+            case .idle:
+                content.secondaryText = nil
+            case .checking:
+                content.secondaryText = String(localized: "Checking…")
+                let spinner = UIActivityIndicatorView(style: .medium)
+                spinner.startAnimating()
+                cell.accessoryView = spinner
+                cell.selectionStyle = .none
+            case .upToDate:
+                content.secondaryText = String(localized: "Up to Date")
+                cell.accessoryType = .none
+            case let .available(release):
+                content.secondaryText = "v\(release.version)"
+                content.secondaryTextProperties.color = view.tintColor
+            case .failed:
+                content.secondaryText = String(localized: "Check Failed")
+            }
+        case .sourceCode:
+            content.text = String(localized: "Source Code")
+            content.secondaryText = Self.repositoryDisplayText
+            content.leadingGlyph(.sourceCode)
         case .licenses:
             content.text = String(localized: "Open Source Licenses")
             content.leadingGlyph(.licenses)
@@ -121,15 +164,103 @@ final class AboutViewController: UITableViewController {
     }
 
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
-        Row(rawValue: indexPath.row) != .version
+        guard let row = Row(rawValue: indexPath.row) else { return false }
+        if row == .version { return false }
+        if row == .checkForUpdates, case .checking = updateState { return false }
+        return true
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch Row(rawValue: indexPath.row) {
+        case .checkForUpdates: handleCheckForUpdatesTap()
+        case .sourceCode: UIApplication.shared.open(Self.repositoryURL)
         case .licenses: navigationController?.pushViewController(LicensesViewController(), animated: true)
         case .logs: navigationController?.pushViewController(LogsController(), animated: true)
         case .version, .none: break
         }
+    }
+
+    override func tableView(
+        _: UITableView,
+        contextMenuConfigurationForRowAt indexPath: IndexPath,
+        point _: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard Row(rawValue: indexPath.row) == .sourceCode else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            let openAction = UIAction(
+                title: String(localized: "Open in Browser"),
+                image: UIImage(systemName: "safari")
+            ) { _ in
+                UIApplication.shared.open(Self.repositoryURL)
+            }
+            let copyAction = UIAction(
+                title: String(localized: "Copy Link"),
+                image: UIImage(systemName: "doc.on.doc")
+            ) { _ in
+                UIPasteboard.general.string = Self.repositoryURL.absoluteString
+            }
+            return UIMenu(children: [openAction, copyAction])
+        }
+    }
+
+    private func handleCheckForUpdatesTap() {
+        switch updateState {
+        case .checking:
+            return
+        case let .available(release):
+            presentUpdateSheet(for: release)
+            return
+        case .idle, .upToDate, .failed:
+            break
+        }
+
+        updateState = .checking
+        reloadUpdateRow()
+        checkTask?.cancel()
+        checkTask = Task { @MainActor [weak self] in
+            let result = await AppUpdateManager.shared.checkForUpdates()
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .upToDate:
+                self.updateState = .upToDate
+                self.reloadUpdateRow()
+            case let .available(release):
+                self.updateState = .available(release)
+                self.reloadUpdateRow()
+                self.presentUpdateSheet(for: release)
+            case let .failed(message):
+                self.updateState = .failed(message)
+                self.reloadUpdateRow()
+                let alert = UIAlertController(
+                    title: String(localized: "Update Check Failed"),
+                    message: message,
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: String(localized: "Done"), style: .default))
+                self.present(alert, animated: true)
+            }
+        }
+    }
+
+    private func reloadUpdateRow() {
+        let indexPath = IndexPath(row: Row.checkForUpdates.rawValue, section: 0)
+        if tableView.numberOfRows(inSection: 0) > indexPath.row {
+            tableView.reloadRows(at: [indexPath], with: .none)
+        }
+    }
+
+    private func presentUpdateSheet(for release: AppUpdateRelease) {
+        let sheet = AppUpdateSheetController(release: release)
+        let nav = UINavigationController(rootViewController: sheet)
+        if let presentation = nav.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
+    }
+
+    deinit {
+        checkTask?.cancel()
     }
 }

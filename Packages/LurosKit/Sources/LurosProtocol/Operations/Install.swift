@@ -186,6 +186,96 @@ public struct RespringRequest: OperationRequest {
     public init() {}
 }
 
+// MARK: Self-update
+
+/// App-only privileged self-update of `com.fluoxetine.luros` from a downloaded
+/// `.deb` under `~/Documents/com.fluoxetine.luros/Updates/`.
+public struct SelfUpdateRequest: OperationRequest {
+    public typealias Response = SelfUpdateResponse
+    public static let operation = AppOperation.selfUpdate
+    public var relativePath: String
+    public var expectedVersion: String
+    public var expectedArchitecture: String
+    public var digest: String
+    public var forceInterruptActiveTasks: Bool
+
+    public init(
+        relativePath: String,
+        expectedVersion: String,
+        expectedArchitecture: String,
+        digest: String,
+        forceInterruptActiveTasks: Bool = false
+    ) {
+        self.relativePath = relativePath
+        self.expectedVersion = expectedVersion
+        self.expectedArchitecture = expectedArchitecture
+        self.digest = digest
+        self.forceInterruptActiveTasks = forceInterruptActiveTasks
+    }
+}
+
+public struct SelfUpdateResponse: Codable, Sendable, Equatable {
+    public var transactionID: String?
+    public var activeTasks: Int
+    public var started: Bool
+
+    public init(transactionID: String?, activeTasks: Int, started: Bool) {
+        self.transactionID = transactionID
+        self.activeTasks = activeTasks
+        self.started = started
+    }
+}
+
+public enum SelfUpdateTransactionState: String, Codable, Sendable {
+    case running
+    case succeeded
+    case failed
+    case notFound
+}
+
+public struct SelfUpdateStatusRequest: OperationRequest {
+    public typealias Response = SelfUpdateStatusResponse
+    public static let operation = AppOperation.selfUpdateStatus
+    public var transactionID: String
+    public var expectedVersion: String
+
+    public init(transactionID: String, expectedVersion: String) {
+        self.transactionID = transactionID
+        self.expectedVersion = expectedVersion
+    }
+}
+
+public struct SelfUpdateStatusResponse: Codable, Sendable, Equatable {
+    public var state: SelfUpdateTransactionState
+    public var installedVersion: String?
+    public var step: String?
+    public var failureText: String?
+
+    public init(
+        state: SelfUpdateTransactionState,
+        installedVersion: String? = nil,
+        step: String? = nil,
+        failureText: String? = nil
+    ) {
+        self.state = state
+        self.installedVersion = installedVersion
+        self.step = step
+        self.failureText = failureText
+    }
+}
+
+/// Asks `lurosd-session` to relaunch `com.fluoxetine.luros` via the bundled
+/// `icli app launch` once the old app PID has exited after a self-update.
+public struct RelaunchAppRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.relaunchApp
+    public var oldPID: Int32
+
+    public init(oldPID: Int32) {
+        self.oldPID = oldPID
+    }
+}
+
 // MARK: Approval digests
 
 /// The two descriptions Confirm mode binds build and install approvals to
@@ -263,5 +353,32 @@ public extension LurosService {
         digest: String,
     ) async throws -> ApprovalDigestStateResponse {
         try await send(ApprovalDigestStateRequest(projectID: projectID, kind: kind, digest: digest))
+    }
+
+    func selfUpdate(
+        relativePath: String,
+        expectedVersion: String,
+        expectedArchitecture: String,
+        digest: String,
+        forceInterruptActiveTasks: Bool = false
+    ) async throws -> SelfUpdateResponse {
+        try await send(SelfUpdateRequest(
+            relativePath: relativePath,
+            expectedVersion: expectedVersion,
+            expectedArchitecture: expectedArchitecture,
+            digest: digest,
+            forceInterruptActiveTasks: forceInterruptActiveTasks
+        ))
+    }
+
+    func selfUpdateStatus(
+        transactionID: String,
+        expectedVersion: String
+    ) async throws -> SelfUpdateStatusResponse {
+        try await send(SelfUpdateStatusRequest(transactionID: transactionID, expectedVersion: expectedVersion))
+    }
+
+    func relaunchApp(oldPID: Int32) async throws {
+        _ = try await send(RelaunchAppRequest(oldPID: oldPID))
     }
 }

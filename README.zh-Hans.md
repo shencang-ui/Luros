@@ -1,109 +1,191 @@
-<p align="center"><img src="Documents/Site/icon.png" width="112" alt=""></p>
+<p align="center">
+  <img src="Documents/Site/icon.png" width="108" alt="Luros">
+</p>
 
 <h1 align="center">Luros</h1>
 
-<p align="center">写、编译、安装，都在手机上。</p>
-
 <p align="center">
-  <a href="https://github.com/1103945342/Luros/releases"><img src="https://img.shields.io/github/v/release/1103945342/Luros?label=release&color=blue" alt="最新发布"></a>
-  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-16.0%2B-000000?logo=apple&logoColor=white" alt="要求 iOS 与 iPadOS 16.0 或更高">
-  <img src="https://img.shields.io/badge/bootstrap-roothide%20%7C%20rootless-2ea44f" alt="支持 roothide 与 rootless">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT 许可证"></a>
+  <strong>写代码、编译、调试、发布，全在手机上完成。</strong>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>
+<p align="center">
+  <a href="https://github.com/1103945342/Luros/releases"><img src="https://img.shields.io/github/v/release/1103945342/Luros?style=flat-square&color=5E28D6&label=Release" alt="最新发布"></a>
+  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-16.0%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="要求 iOS 与 iPadOS 16.0 或更高">
+  <img src="https://img.shields.io/badge/Bootstrap-RootHide%20%7C%20Rootless-14B8A6?style=flat-square" alt="支持 RootHide 与 Rootless">
+  <img src="https://img.shields.io/badge/UI-13%20%E7%A7%8D%E8%AF%AD%E8%A8%80-6366F1?style=flat-square" alt="支持 13 种语言">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="MIT 许可证"></a>
+</p>
 
-Luros 是越狱 iPhone / iPad 上的 IDE，iOS 16 起，roothide 和 rootless 都能用。插件、App、命令行工具、设置面板，从写代码到编译、签名、打包、安装、看日志、符号化崩溃报告，都可以在设备上做完。不用 Mac，不用 Xcode，也不用 Apple ID。
+<p align="center">
+  <a href="README.md">English</a> · <b>简体中文</b>
+  &nbsp;|&nbsp;
+  <a href="https://1103945342.github.io/Luros/">软件源</a> ·
+  <a href="https://github.com/1103945342/Luros/releases">发布下载</a> ·
+  <a href="Documents/Releases/">更新日志</a>
+</p>
 
-![预览](Documents/screenshots.jpg)
+<p align="center">
+  <img src="Documents/screenshots.jpg" alt="Luros 预览" width="100%">
+</p>
 
-## 这个仓库
+Luros 是一款专为越狱 iOS 与 iPadOS 16.0+（同时支持 RootHide 与 rootless）打造的全功能本机 IDE。从编写代码到编译、签名、打包、安装、实时查看日志、崩溃符号化，以及分发 iOS 插件（Tweak）、App、命令行工具、设置面板乃至 Android APK，全部直接在手机或 iPad 上完成——无需 Mac、无需 Xcode，也无需 Apple ID。
 
-它 fork 自 [Apelin](https://github.com/owngoal-dev/Apelin)。包名、bundle ID、`lurosd` 守护进程和 `luros-project.json` 都换成了自己的，所以能跟 Apelin 装在同一台设备上，不会互相覆盖。0.3.4 之后，构建和发布走本仓库的 CI：打 tag 时发出去的就是那次 CI 跑出来的包，附 `SHA256SUMS`，发布时不重新编译一遍。
+---
 
-跟上游比，这边做的改动：
+## 核心亮点
 
-- 一个包就够。`icli`、`irisind`、`irisin-install`、四个开发扩展，还有汇编器和反汇编器，都在 `Luros.app` 里，不用先装 Irisin 和 icli。
-- 自己的终端和文件浏览器。「打开终端」「浏览文件」直接用，不必先装 Fila 或 iGhostVT。
-- 新建项目时会在 `luros-project.json` 旁边写一份 Xcode 工程，拿到 Mac 上直接能打开。
-- 第三方工具页会读设备上已有的软件源，算出缺的那个工具需要装什么，再交给 irisind 装上。
-- agent 之间可以派活：发起方把任务拆成带验收标准的小步，子对话各自做完回报，最后封成一份总账，交付了什么、什么只是声称，分得开。
-- 设置里有「记忆」，agent 的长期笔记存在设备上，可以直接改。
-- GitHub 不只是 push：能读 issue 和 PR，评论、关闭、重开，也能开 PR 和合并。
-- 编译有增量缓存，构建目录只留最近两个。
-- App 可以打成 `.ipa`，扩展放进 `PlugIns/`；同一个 bundle ID 重装是就地替换，不用先卸载。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>iOS 本机全链路编译</h3>
+      <ul>
+        <li><strong>Command Line Tools 与 SDK：</strong>支持多版本 Apple CLT（14.2–27.2）并存与自测，覆盖 C、C++、Objective-C 与 Swift；支持从压缩包、本地目录或 Git 分支导入 iPhoneOS SDK。</li>
+        <li><strong>多模板与封装格式：</strong>内置 UIKit App（支持 <code>.deb</code> 或带 <code>PlugIns/</code> 扩展的 <code>.ipa</code>，同 Bundle ID 就地替换升级）、Tweak、命令行工具、设置面板及自定义构建工作区，并自动生成 Mac 可直接打开的 <code>.xcodeproj</code>。</li>
+        <li><strong>代码保护与签名分发：</strong>内置 LLVM IR 字符串加密、控制流混淆、Objective-C 符号重命名与符号剥离；支持增量编译缓存、<code>ldid</code> 签名、内置守护进程安装及双引导分发校验。</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Android 开发与无线 ADB</h3>
+      <ul>
+        <li><strong>本机托管工具链：</strong>直接在设备内安装管理 OpenJDK 17、Android SDK、Build-Tools、Gradle、CMake 与 NDK，支持进度跟踪与缓存清理。</li>
+        <li><strong>Kotlin / Compose / NDK：</strong>在手机上直接运行 Gradle 编译，提供自适应内存与性能档位、Release Keystore 签名注入及 <code>apksigner</code> 校验。</li>
+        <li><strong>无线 ADB 调试：</strong>支持 Wi-Fi 配对与连接、设备管理、APK 推送安装，并在设置与 AI Agent 工具中实时读取 <code>logcat</code> 日志。</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>多服务商 AI Agent</h3>
+      <ul>
+        <li><strong>全面模型接入：</strong>支持 GitHub Copilot、Claude、ChatGPT Codex、DeepSeek、OpenCode、Antigravity、Trae、Raccoon、WorkBuddy、任意 OpenAI 兼容端点及直填 API Key，配合直观额度进度条。</li>
+        <li><strong>可靠可控的自动化：</strong>提供规划（Plan）、严格（Strict）、宽松（Relaxed）、完全（Full）权限模式；每次改动前自动打 Git 检查点，支持随时回溯、分叉与运行中排队/插话。</li>
+        <li><strong>深度扩展能力：</strong>支持多 Agent 子对话协作、设备端可编辑长期记忆、Skills 与斜杠命令、微信通道，以及 Capstone 反汇编器与 Keystone 汇编器。</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>全栈 JS 与原生 UIKit 插件</h3>
+      <ul>
+        <li><strong>完整插件平台：</strong>通过 <code>manifest.json</code>、<code>backend.js</code> 与 Web 面板扩展 Luros（支持弹窗或全屏显示，自适应安全区与键盘高度），热重载无需重启。</li>
+        <li><strong>丰富挂载点：</strong>支持自定义 Agent 工具、对话生命周期 Hook、提示词注入、聊天卡片、输入框与导航栏插槽、侧边栏入口及定时任务。</li>
+        <li><strong>原生 UIKit 引擎（<code>ctx.native</code>）：</strong>安全访问视图树、Hook Objective-C 方法并绘制原生图层与动画——所有修改自动追踪并在停用时完整还原。</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>桌面宠物 HUD</h3>
+      <ul>
+        <li><strong>跨应用悬浮伴侣：</strong>在系统任意界面悬浮展示 Agent 实时状态、气泡对话与快捷菜单。</li>
+        <li><strong>细腻交互体验：</strong>支持尺寸与生命周期自定义、快捷隐藏、自定义精灵包，以及贴合真实绘图的贴边吸附点击响应。</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>自包含工作区与 Git</h3>
+      <ul>
+        <li><strong>开箱即用底座：</strong>内置 Runestone 代码编辑器、无闪烁响应式 PTY 终端、结构化文件浏览器，以及第三方工具依赖自动解析器。</li>
+        <li><strong>Git 与 GitHub 完整流程：</strong>分支、Stash、Squash、Force-with-lease 变更预览、<code>luros-backup/&lt;时间&gt;</code> 自动保护，以及 Issue 与 Pull Request 评审合并。</li>
+        <li><strong>隐匿与便捷维护：</strong>RootHide 引导下控制路径隔离在引导目录内不外泄；支持工具链/SDK/工程跨设备导出、App 内置更新（SHA-256 校验）与 13 种界面语言。</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-## 能做什么
-
-**编译。** Apple 的 Command Line Tools 在设备上装好，C、C++、Objective-C，Swift 可选。14.2 到 27.2 可以并存，每个装完先自测再登记，中途断了会从任务记录接着装。iPhoneOS SDK 可以从压缩包、文件夹，或者「一个分支一个 SDK」的仓库导入，进树的每个文件都会检查。项目来自模板：插件、App、命令行工具、设置面板，或者一个保留自己构建脚本的空工作区；App 也可以打成 `.ipa`。之后是签名（`ldid`）、打包、交给内置的 irisind 安装，再 respring、确认插件真的加载了。分发… 会先体检，分别为 roothide 和 rootless 出 release 包，也可以直接发到你自己的软件源。
-
-**Agent。** 它改代码、编译安装、读日志和崩溃报告、截图。模型服务商有 GitHub Copilot、Claude、ChatGPT Codex、DeepSeek、OpenCode、Antigravity、Trae、Raccoon、WorkBuddy，任意多个 OpenAI 兼容端点，或者直接填 API key。规划模式下它只读不写；Strict、Relaxed、Full 决定它自己能做多少事，root 命令一律要问过你。跑着的时候再发消息，可以排队，也可以在下一处输入边界插进去。一轮可以回溯、分叉、改消息、删回复，动手前都会先打 git 检查点。另外有技能、你自己装的工具扩展、记忆、通知、一个用手机跑对话的微信通道，以及一个可以用脚本无人值守测整条链路的后台控制台。
-
-**设备和 git。** 代码编辑器、滚回有编号也有上限的终端，以及把 SDK、工具链目录当作记录的文件夹浏览器。git 这边有分支、合并、tag、stash、squash、带租约的强制推送（先告诉你哪些提交会离开分支），还有「以远端为准」，丢掉的工作会先存到 `luros-backup/<时间>`。工具链（`.apetc`）、SDK（`.apesdk`）或项目（`.apeproj`）可以打成一个文件，在自己的设备之间搬，落地时按目标引导重新打包。界面有十三种语言。
+---
 
 ## 安装
 
-到 [Releases](https://github.com/1103945342/Luros/releases) 下载对应引导的包，对照 `SHA256SUMS` 校验：
+### 软件源安装（推荐）
 
-| 引导 | 包 |
+在你的软件包管理器中添加官方源地址，或访问 [Luros 软件源引导页](https://1103945342.github.io/Luros/)：
+
+```text
+https://1103945342.github.io/Luros/repo/
+```
+
+安装完成后，后续新版本可直接通过 **设置 ▸ 关于 ▸ 检查更新** 在软件内完成 `SHA256SUMS` 校验与原地更新。
+
+### 直接下载 `.deb`
+
+前往 [Releases](https://github.com/1103945342/Luros/releases) 下载对应引导环境的安装包，并对照 `SHA256SUMS` 校验完整性：
+
+| 引导环境 | 架构 | 安装包文件名 |
+| --- | --- | --- |
+| **RootHide** | `iphoneos-arm64e` | `com.fluoxetine.luros_<版本>_iphoneos-arm64e.deb` |
+| **Rootless**（`/var/jb`） | `iphoneos-arm64` | `com.fluoxetine.luros_<版本>_iphoneos-arm64.deb` |
+
+> [!NOTE]
+> **系统要求：** iOS 或 iPadOS 16.0 及以上，A12 及更新芯片。Luros 为单包自包含发行版，安装守护进程、终端与文件浏览器均已内置，无需提前安装额外依赖。Swift 工具链支持的系统与芯片范围详见 [兼容性说明](Documents/Compatibility.md)。
+
+<details>
+<summary>内置模板与 Agent 扩展组件（已随 Luros.app 附带）</summary>
+
+四个工程模板及 Agent 汇编器/反汇编器均已内置在应用中。如单独安装了同名扩展包，独立版本会优先生效；移除扩展后 Luros 仍可正常运行。
+
+| 组件包名 | 提供能力 |
 | --- | --- |
-| roothide | `com.fluoxetine.luros_<版本>_iphoneos-arm64e.deb` |
-| rootless（`/var/jb`） | `com.fluoxetine.luros_<版本>_iphoneos-arm64.deb` |
+| `com.fluoxetine.luros.dev.app` | Objective-C / Swift UIKit 应用模板 |
+| `com.fluoxetine.luros.dev.tweak` | 越狱插件（Tweak）模板（目标设备需有注入框架，Luros 本身不依赖） |
+| `com.fluoxetine.luros.dev.cli` | C / Objective-C 命令行工具模板 |
+| `com.fluoxetine.luros.dev.preferences` | 系统设置面板（Preference Bundle）模板 |
+| `com.fluoxetine.luros.agent-tools.disassembler` | Agent 专用反汇编器（基于 Capstone） |
+| `com.fluoxetine.luros.agent-tools.assembler` | Agent 专用汇编器（基于 Keystone，GPL-2.0，源码随版本一同发布） |
 
-iOS 或 iPadOS 16.0 起，A12 及以后的芯片。Irisin 和 icli 不必预先安装：装包用的守护进程、驱动设备的工具，Luros 自己带着。Swift 能跑到哪个系统、哪种 CPU，取决于工具链版本，见 [Compatibility](Documents/Compatibility.md)。
+</details>
 
-四个项目模板和 agent 的汇编器、反汇编器都在 App 里，不用另装扩展包：
-
-| 组件 | 提供 |
-| --- | --- |
-| `com.fluoxetine.luros.dev.app` | Objective-C 或 Swift 的 UIKit App |
-| `com.fluoxetine.luros.dev.tweak` | 插件（tweak） |
-| `com.fluoxetine.luros.dev.cli` | C 或 Objective-C 的命令行工具 |
-| `com.fluoxetine.luros.dev.preferences` | 设置面板 |
-| `com.fluoxetine.luros.agent-tools.disassembler` | agent 用的反汇编器（基于 Capstone） |
-| `com.fluoxetine.luros.agent-tools.assembler` | agent 用的汇编器（基于 Keystone，GPL-2.0，源码随每个发布附上） |
-
-自己单独装了同名扩展包，会优先于内置副本；删掉某个扩展，Luros 照样能用。插件模板依赖一个注入框架，Luros 本身不依赖。
-
-每个版本的说明在 [Documents/Releases](Documents/Releases/)；`main` 比最新一次发布更靠前。
+---
 
 ## 在 Luros 中打开
 
-仓库的 README 里可以放一个按钮，在 Luros 里打开它，导入成新项目前会先问过你：
+项目仓库的 README 可嵌入 **Open in Luros** 徽章，点击后会在确认仓库地址与分支后导入为新工程：
 
 ```markdown
 [![Open in Luros](https://1103945342.github.io/Luros/open/badge.svg)](https://1103945342.github.io/Luros/open/?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo)
 ```
 
-`url` 是仓库的 HTTPS 地址，URL 编码过。要检出别的分支，加 `&branch=<分支名>`。链接里不带别的东西：没有命令，没有给 agent 的话，也没有凭据。Luros 会显示地址、分支和新项目名，你确认之后才导入。仓库里的东西一概不运行，也不会有内容发给 agent。私有仓库要先在设置 ▸ Git 里用 GitHub 登录。没装 Luros 时，页面会说明怎么安装，并让你复制地址。
-
-## 反馈问题
-
-在设置里选「反馈问题」，或者[在 GitHub 上开 issue](https://github.com/1103945342/Luros/issues/new)。先搜一下已有的 issue。
-
-如果 Luros 崩溃，或者编译、安装失败，请附上设置 ▸ 日志里的记录。日志可能包含项目名、路径和仓库地址，分享前先看一遍。
-
-## 隐私
-
-agent 与 git 的凭据存在钥匙串里，只在这台设备上，不云同步。没有遥测：对话只发给你登录的那个模型服务商；诊断日志写盘前已经脱敏。
-
-## 从源码构建
-
-用最新的 Xcode 打开 `Luros.xcodeproj`。打包：
-
-```sh
-make harness      # 在 Mac 上跑测试
-make check        # 工程、打包、字符串与无障碍检查
-make deb-all      # 构建 roothide 与 rootless 两个包
-make install DEVICE_HOST=<地址> FLAVOR=roothide
-```
-
-需要用你的软件包管理器装好 `dpkg`、`ldid`、`zstd` 和 `swiftformat`。没有模拟器构建。给贡献者的说明在 [AGENTS.md](AGENTS.md)，也可以用[控制台](Documents/Console.md)无人值守地驱动 App。
-
-## 致谢
-
-Luros 是 OwnGoal Studio 的 [Apelin](https://github.com/owngoal-dev/Apelin) 的 fork，沿用同一份 MIT 许可证。Apple 的 Command Line Tools 与 iPhoneOS SDK 仍归 Apple，按其条款使用，Luros 不分发它们。默认读取的 SDK 源是 [1103945342/iOS-SDKs](https://github.com/1103945342/iOS-SDKs)，源自 [owngoal-dev/iOS-SDKs](https://github.com/owngoal-dev/iOS-SDKs) 与 [xybp888/iOS-SDKs](https://github.com/xybp888/iOS-SDKs)。第三方组件的声明在 [Licenses/](Licenses/) 与 App 内的 设置 ▸ 许可证 里。
+将 `url` 设为经过 URL 编码的仓库 HTTPS 地址，可选附加 `&branch=<分支名>`。链接不携带任何命令、提示词或凭据；导入前需要确认，私有仓库需先在 **设置 ▸ Git** 登录 GitHub。
 
 ---
 
-Copyright © 2026 OwnGoal Studio 与 Luros 贡献者。以 [MIT 许可证](LICENSE)发布。
+## 从源码构建
+
+Luros 同时支持**设备端增量构建**与 **Mac Xcode 构建**（不支持模拟器目标）：
+
+- **本机端构建：** 参考 [本机构建指南](Documents/OnDeviceBuild.md)（`Scripts/build-on-device.sh` / `Scripts/ondevice`）。
+- **Mac / Xcode 构建：** 使用最新 Xcode 打开 `Luros.xcodeproj`。通过你的软件包管理器安装 `dpkg`、`ldid`、`zstd` 与 `swiftformat` 后执行：
+
+```sh
+make harness      # 在 Mac 上运行单元测试与验证套件
+make check        # 执行工程、打包、本地化字符串与无障碍检查
+make deb-all      # 同时打包 RootHide 与 rootless .deb
+make install DEVICE_HOST=<设备地址> FLAVOR=roothide
+```
+
+贡献规范请参阅 [AGENTS.md](AGENTS.md)，脚本化无头控制详见 [控制台文档](Documents/Console.md)。
+
+---
+
+## 文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [Releases](Documents/Releases/) | 各版本详细更新说明（`main` 分支领先于最新 Tag） |
+| [Compatibility](Documents/Compatibility.md) | iOS 版本、CPU 架构与 Swift 工具链兼容矩阵 |
+| [Plugins](Documents/Plugins.md) | 全栈 JavaScript 插件规范、Hook、Web 面板与 UI 插槽 |
+| [PluginNative](Documents/PluginNative.md) | `ctx.native` 原生 Objective-C 运行时、视图树与 Hook 追踪 |
+| [OnDeviceBuild](Documents/OnDeviceBuild.md) | 在越狱 iOS 设备本机直接编译并部署 Luros |
+| [Distribution](Documents/Distribution.md) | 跨引导环境打包校验与软件源发布流程 |
+| [Xcode](Documents/Xcode.md) | 自动生成的 `.xcodeproj` 工程与 Mac 协同说明 |
+| [Console](Documents/Console.md) | 无头控制台与自动化脚本驱动说明 |
+
+---
+
+## 隐私与反馈
+
+- **隐私安全：** Agent 与 Git 凭据仅保存在本机钥匙串中，绝不云端同步。没有任何遥测统计——对话内容仅发往你自行配置的模型服务商，诊断日志写盘前已自动脱敏。
+- **问题反馈：** 请在 **设置 ▸ 反馈问题** 提交，或直接 [创建 GitHub Issue](https://github.com/1103945342/Luros/issues/new)。提交前请先检索已有 Issue，并在检查无敏感路径/工程名后附上 **设置 ▸ 日志** 中的记录。
+
+## 致谢与许可证
+
+Apple 的 Command Line Tools 与 iPhoneOS SDK 版权仍归 Apple 所有并受其条款约束，Luros 从不分发这些文件；默认读取的 SDK 源为 [1103945342/iOS-SDKs](https://github.com/1103945342/iOS-SDKs)。第三方开源声明位于 [Licenses/](Licenses/) 及应用内 **设置 ▸ 开源许可证**。
+
+本项目基于 [MIT 许可证](LICENSE) 开源发布。

@@ -324,7 +324,7 @@ final class SettingsViewController: TableController {
             )
             content.imageProperties.tintColor = .tintColor
             if let toggleValue = value.toggleValue {
-                let toggle = UISwitch()
+                let toggle = LurosSwitch.make()
                 toggle.isOn = toggleValue
                 toggle.accessibilityLabel = content.text
                 toggle.addAction(UIAction { [weak self, weak toggle] _ in

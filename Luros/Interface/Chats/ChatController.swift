@@ -71,6 +71,8 @@ final class ChatController: UIViewController {
     private let composer = ComposerView()
     private let topBlur = ChatTopBlurView()
     private let pluginBannerView = PluginGlobalBannerView()
+    private let backdropStage = UIView()
+    var backdropSourceView: UIView { backdropStage }
     private let chatBackground = ChatBackgroundView()
     /// The line a conversation without messages opens with, in the middle of
     /// the blank area above the composer.
@@ -82,6 +84,11 @@ final class ChatController: UIViewController {
     /// away; the tap still reaches what it landed on.
     private let keyboardDismissTap = UITapGestureRecognizer()
     private let latestMessageButton = UIButton(type: .system)
+    private var latestMessageGlassView: LiquidGlassView?
+    private weak var activeMorphMenu: LiquidGlassMorphMenu?
+    private var lastBackdropInvalidation: CFTimeInterval = 0
+    private var trailingBackdropInvalidation: DispatchWorkItem?
+    private var lastBackdropStageSize: CGSize = .zero
     /// One tick per message the reader sent, at the list's trailing edge
     /// while it scrolls: dragged, it moves the list between them.
     private let messageRuler = ChatMessageRuler()
@@ -212,50 +219,102 @@ final class ChatController: UIViewController {
         super.init(nibName: nil, bundle: nil)
         navigationItem.titleView = titleView
         navigationItem.largeTitleDisplayMode = .never
-        let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
-        more.accessibilityLabel = String(localized: "More")
-        more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self, weak more] completion in
-            guard let self, let more, let chat else { completion([]); return }
-            ChatActions.menu(
-                for: chat,
-                runtime: runtime,
-                from: self,
-                anchor: more,
-                onOpenGit: { [weak self] in self?.onOpenGit?() },
-                onNewChat: { [weak self] in self?.onNewChat?() },
-                onPrepareDistribution: { [weak self] prompt in self?.sendPrompt(prompt) },
-                onDelete: { [weak self] id in self?.onDelete?(id) },
-                // The conversation's team is read here and nowhere else, so
-                // its item rides beside the others rather than replacing them.
-                completion: { [weak self] items in
-                    var items = items
-                    if let self {
-                        items.append(UIAction(
-                            title: String(localized: "Team"),
-                            image: UIImage(systemName: "person.3"),
-                        ) { [weak self] _ in
-                            self?.showTeam()
-                        })
-                        var payload: [String: JSONValue] = [:]
-                        if let chat = self.chat {
-                            payload["chatID"] = .string(chat.id.uuidString)
-                            if let project = chat.projectName {
-                                payload["project"] = .string(project)
-                            }
-                        }
-                        items = PluginUISlotManager.shared.applyMenuMutations(
-                            slot: "chat.more",
-                            to: items,
-                            from: self,
-                            contextPayload: payload
-                        )
-                    }
-                    completion(items)
-                },
+        let more: UIBarButtonItem
+        if #available(iOS 26, *) {
+            more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
+            more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self, weak more] completion in
+                guard let self, let more else { completion([]); return }
+                self.buildMoreMenuItems(anchor: more, completion: completion)
+            }])
+        } else {
+            let button = LiquidGlassBarButton(
+                shape: .circle(diameter: 38),
+                image: UIImage(systemName: "ellipsis"),
+                shadowOpacity: 0
             )
-        }])
+            button.accessibilityLabel = String(localized: "More")
+            button.backdropSourceView = backdropStage
+            let item = UIBarButtonItem(customView: button)
+            button.addAction(UIAction { [weak self, weak button, weak item] _ in
+                guard let self, let button, let item else { return }
+                self.presentMoreMorphMenu(from: button, anchor: item)
+            }, for: .touchUpInside)
+            more = item
+        }
         more.accessibilityLabel = String(localized: "More")
         navigationItem.rightBarButtonItem = more
+    }
+
+    private func buildMoreMenuItems(
+        anchor: UIBarButtonItem,
+        completion: @escaping ([UIMenuElement]) -> Void
+    ) {
+        guard let chat else { completion([]); return }
+        ChatActions.menu(
+            for: chat,
+            runtime: runtime,
+            from: self,
+            anchor: anchor,
+            onOpenGit: { [weak self] in self?.onOpenGit?() },
+            onNewChat: { [weak self] in self?.onNewChat?() },
+            onPrepareDistribution: { [weak self] prompt in self?.sendPrompt(prompt) },
+            onDelete: { [weak self] id in self?.onDelete?(id) },
+            // The conversation's team is read here and nowhere else, so
+            // its item rides beside the others rather than replacing them.
+            completion: { [weak self] items in
+                var items = items
+                if let self {
+                    items.append(UIAction(
+                        title: String(localized: "Team"),
+                        image: UIImage(systemName: "person.3"),
+                    ) { [weak self] _ in
+                        self?.showTeam()
+                    })
+                    var payload: [String: JSONValue] = [:]
+                    if let chat = self.chat {
+                        payload["chatID"] = .string(chat.id.uuidString)
+                        if let project = chat.projectName {
+                            payload["project"] = .string(project)
+                        }
+                    }
+                    items = PluginUISlotManager.shared.applyMenuMutations(
+                        slot: "chat.more",
+                        to: items,
+                        from: self,
+                        contextPayload: payload
+                    )
+                }
+                completion(items)
+            },
+        )
+    }
+
+    private func presentMoreMorphMenu(from button: UIButton, anchor: UIBarButtonItem) {
+        if let existing = activeMorphMenu {
+            existing.dismiss(animated: true)
+            activeMorphMenu = nil
+            return
+        }
+        buildMoreMenuItems(anchor: anchor) { [weak self, weak button, weak anchor] items in
+            guard let self, let button, !items.isEmpty,
+                  let hostView = self.navigationController?.view ?? self.view
+            else { return }
+            let anchorFrame = button.convert(button.bounds, to: hostView)
+            let morphMenu = LiquidGlassMorphMenu(
+                elements: items,
+                anchorFrameInHost: anchorFrame,
+                hostBounds: hostView.bounds,
+                safeAreaInsets: hostView.safeAreaInsets,
+                backdropSourceView: self.backdropStage,
+                sourceButton: button,
+                senderAnchor: anchor
+            )
+            morphMenu.onDismiss = { [weak self] in
+                self?.activeMorphMenu = nil
+            }
+            self.activeMorphMenu = morphMenu
+            morphMenu.present(in: hostView)
+        }
     }
 
     @available(*, unavailable)
@@ -279,9 +338,14 @@ final class ChatController: UIViewController {
             navigationItem.scrollEdgeAppearance = clear
             navigationItem.compactAppearance = clear
         }
-        chatBackground.frame = view.bounds
+        backdropStage.backgroundColor = .clear
+        backdropStage.frame = view.bounds
+        backdropStage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(backdropStage)
+
+        chatBackground.frame = backdropStage.bounds
         chatBackground.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(chatBackground)
+        backdropStage.addSubview(chatBackground)
         reloadBackground()
         NotificationCenter.default.addObserver(
             self,
@@ -299,9 +363,11 @@ final class ChatController: UIViewController {
         view.addGestureRecognizer(keyboardDismissTap)
 
         replaceMessageList()
+        topBlur.backdropSourceView = backdropStage
         view.addSubview(topBlur)
 
         pluginBannerView.isHidden = true
+        pluginBannerView.backdropSourceView = backdropStage
         pluginBannerView.onAction = { [weak self] item in
             Task { @MainActor in
                 await PluginUISlotManager.shared.performSlotAction(
@@ -409,6 +475,7 @@ final class ChatController: UIViewController {
             object: nil,
         )
         updateModelSelection()
+        composer.setBackdropSourceView(backdropStage)
         view.addSubview(composer)
         composer.snp.makeConstraints { make in
             if #available(iOS 17.0, *) {
@@ -452,12 +519,28 @@ final class ChatController: UIViewController {
             },
         ]
         view.addSubview(latestMessageButton)
+        if #unavailable(iOS 26) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.16)),
+                shape: .circle,
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            glass.backdropSourceView = backdropStage
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.control(shadowOpacity: 0.16) }
+            latestMessageButton.clipsToBounds = false
+            latestMessageButton.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            latestMessageGlassView = glass
+        }
         latestMessageButton.snp.makeConstraints { make in
             make.centerX.equalTo(view.safeAreaLayoutGuide)
             make.bottom.equalTo(composer.snp.top).offset(-8)
             make.size.equalTo(44)
         }
 
+        messageRuler.backdropSourceView = backdropStage
         // Under the composer, which the preview card never covers.
         view.insertSubview(messageRuler, belowSubview: composer)
         messageRuler.onScrubBegan = { [weak self] in self?.beginRulerScrub() }
@@ -499,9 +582,7 @@ final class ChatController: UIViewController {
             latestConfiguration = .glass()
         } else {
             latestConfiguration = .plain()
-            latestConfiguration.background.customView = UIVisualEffectView(
-                effect: UIBlurEffect(style: .systemMaterial),
-            )
+            latestConfiguration.background.backgroundColor = .clear
         }
         latestConfiguration.image = UIImage(systemName: "chevron.down")
         latestConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
@@ -516,6 +597,10 @@ final class ChatController: UIViewController {
     @objc private dynamic func applyTransparencyPreferences() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         latestMessageButton.configuration = Self.latestButtonConfiguration(reduceTransparency: reduceTransparency)
+        if let latestMessageGlassView {
+            latestMessageGlassView.isHidden = reduceTransparency
+            latestMessageButton.sendSubviewToBack(latestMessageGlassView)
+        }
         if reduceTransparency {
             rulerVeil.effect = nil
             rulerVeil.backgroundColor = UIColor.pageBackground.withAlphaComponent(0.92)
@@ -681,7 +766,7 @@ final class ChatController: UIViewController {
         }
         // Above the page's own background and nothing else: the background
         // view stays at the bottom, the list sits on it.
-        view.insertSubview(messageList, aboveSubview: chatBackground)
+        backdropStage.insertSubview(messageList, aboveSubview: chatBackground)
         // The composer is another overlay; explicitly identify the list
         // whose scroll position drives the navigation bar's edge treatment.
         setContentScrollView(messageList, for: .top)
@@ -696,6 +781,7 @@ final class ChatController: UIViewController {
             make.top.bottom.equalToSuperview()
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
+        scheduleBackdropInvalidation(force: true)
     }
 
     /// Where the constraints put the list: the page, less the safe area's
@@ -786,13 +872,14 @@ final class ChatController: UIViewController {
     }
 
     deinit {
+        trailingBackdropInvalidation?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
     /// Puts the opening line between the bar and the composer, on the middle
     /// of what will be the transcript when there is one.
     private func addWelcome() {
-        view.insertSubview(welcome, aboveSubview: messageList)
+        backdropStage.insertSubview(welcome, aboveSubview: messageList)
         welcome.isHidden = true
         let centre = UILayoutGuide()
         view.addLayoutGuide(centre)
@@ -817,10 +904,12 @@ final class ChatController: UIViewController {
             guard welcome.isHidden else { return }
             welcome.isHidden = false
             welcome.play()
+            scheduleBackdropInvalidation(force: true)
         } else {
             guard !welcome.isHidden else { return }
             welcome.isHidden = true
             welcome.stop()
+            scheduleBackdropInvalidation(force: true)
         }
     }
 
@@ -836,10 +925,38 @@ final class ChatController: UIViewController {
         chatBackground.opacity = ChatBackground.opacity
         chatBackground.background = ChatBackground.current
         topBlur.background = ChatBackground.current
+        scheduleBackdropInvalidation(force: true)
+    }
+
+    private func scheduleBackdropInvalidation(force: Bool = false, minInterval: CFTimeInterval = 1.0 / 30.0) {
+        if #available(iOS 26, *) { return }
+        guard backdropStage.window != nil else { return }
+        let now = CACurrentMediaTime()
+        if force || (now - lastBackdropInvalidation) >= minInterval {
+            trailingBackdropInvalidation?.cancel()
+            trailingBackdropInvalidation = nil
+            lastBackdropInvalidation = now
+            LiquidGlass.invalidateBackdrop(for: backdropStage)
+            return
+        }
+        trailingBackdropInvalidation?.cancel()
+        let stage = backdropStage
+        let work = DispatchWorkItem { [weak self, weak stage] in
+            guard let self, let stage, stage.window != nil else { return }
+            self.lastBackdropInvalidation = CACurrentMediaTime()
+            self.trailingBackdropInvalidation = nil
+            LiquidGlass.invalidateBackdrop(for: stage)
+        }
+        trailingBackdropInvalidation = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + minInterval + 0.03, execute: work)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if backdropStage.bounds.size != lastBackdropStageSize {
+            lastBackdropStageSize = backdropStage.bounds.size
+            scheduleBackdropInvalidation(force: true)
+        }
         updateWelcome()
         updateMessageListInsets()
         // Not while `use(_:)` is still swapping the conversation in:
@@ -1392,6 +1509,7 @@ final class ChatController: UIViewController {
         }
         updateMessageRuler(visible)
         showApproval(waitingApproval(in: items))
+        scheduleBackdropInvalidation(force: false, minInterval: 0.12)
     }
 
     /// Hands the list what is new. A running turn changes its last row on
@@ -2229,6 +2347,7 @@ extension ChatController: UIScrollViewDelegate {
             setComposerFaded(false)
             messageRuler.listMoved(false)
             resumeFollowingAtLatest()
+            scheduleBackdropInvalidation(force: true)
         }
     }
 
@@ -2236,6 +2355,7 @@ extension ChatController: UIScrollViewDelegate {
         setComposerFaded(false)
         messageRuler.listMoved(false)
         resumeFollowingAtLatest()
+        scheduleBackdropInvalidation(force: true)
     }
 
     /// Back at the latest message with the run still going: the list follows
@@ -2247,6 +2367,7 @@ extension ChatController: UIScrollViewDelegate {
 
     func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
         setComposerFaded(false)
+        scheduleBackdropInvalidation(force: true)
     }
 
     /// What is typed fades while the list moves under it, as aimini's input bar
@@ -2279,6 +2400,7 @@ extension ChatController: UIScrollViewDelegate {
             messageRuler.setCurrent(rulerIndexAtTop())
         }
         loadEarlierHistoryIfNeeded()
+        scheduleBackdropInvalidation(force: false, minInterval: 1.0 / 60.0)
     }
 
     /// At the top of what is shown, with the conversation holding earlier

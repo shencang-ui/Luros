@@ -37,6 +37,13 @@ class ComposerPanel: UIView {
     /// The glass the composer itself is made of, so a panel opening over it
     /// is the same surface rather than a white card.
     private var glassView: UIVisualEffectView?
+    private var liquidGlassView: LiquidGlassView?
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
 
     required init() {
         super.init(frame: .zero)
@@ -45,9 +52,9 @@ class ComposerPanel: UIView {
 
         layer.cornerRadius = ComposerMetrics.Radius.lg
         layer.cornerCurve = .continuous
+        backgroundColor = .clear
+        layer.borderWidth = 0
         if #available(iOS 26, *) {
-            backgroundColor = .clear
-            layer.borderWidth = 0
             let glass = UIGlassEffect()
             let effect = UIVisualEffectView(effect: glass)
             effect.isUserInteractionEnabled = false
@@ -58,20 +65,16 @@ class ComposerPanel: UIView {
             addSubview(effect)
             glassView = effect
         } else {
-            // The composer's own surface, so a panel opening over it is the
-            // same glass rather than a white card: a blurred material on the
-            // sheet the page is written on, with the card's hairline edge.
-            backgroundColor = .clear
-            layer.borderWidth = 1 / UIScreen.main.scale
-            layer.borderColor = UIColor.separator.cgColor
-            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-            effect.isUserInteractionEnabled = false
-            effect.layer.cornerRadius = ComposerMetrics.Radius.lg
-            effect.layer.cornerCurve = .continuous
-            effect.clipsToBounds = true
-            effect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            insertSubview(effect, at: 0)
-            glassView = effect
+            let liquidGlass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.surface(shadowOpacity: 0.14)),
+                shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.lg, continuous: true),
+                isInteractive: false
+            )
+            liquidGlass.isUserInteractionEnabled = false
+            liquidGlass.captureScale = 1.0
+            LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.14) }
+            insertSubview(liquidGlass, at: 0)
+            liquidGlassView = liquidGlass
         }
 
         titleLabel.font = .preferredFont(forTextStyle: .subheadline)
@@ -195,6 +198,7 @@ class ComposerPanel: UIView {
         super.layoutSubviews()
 
         glassView?.frame = bounds
+        liquidGlassView?.frame = bounds
         let inset = ComposerMetrics.Spacing.md
         let chevronSize = chevron.isHidden ? 0 : chevron.intrinsicContentSize.width
         let chevronRoom = chevron.isHidden ? 0 : chevronSize + ComposerMetrics.Spacing.sm

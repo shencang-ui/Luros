@@ -1,109 +1,191 @@
-<p align="center"><img src="Documents/Site/icon.png" width="112" alt=""></p>
+<p align="center">
+  <img src="Documents/Site/icon.png" width="108" alt="Luros">
+</p>
 
 <h1 align="center">Luros</h1>
 
-<p align="center">写、编译、安装，都在手机上。</p>
-
 <p align="center">
-  <a href="https://github.com/1103945342/Luros/releases"><img src="https://img.shields.io/github/v/release/1103945342/Luros?label=release&color=blue" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-16.0%2B-000000?logo=apple&logoColor=white" alt="iOS and iPadOS 16.0 or later">
-  <img src="https://img.shields.io/badge/bootstrap-roothide%20%7C%20rootless-2ea44f" alt="roothide and rootless">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <strong>Write, build, debug, and ship — right on your iPhone or iPad.</strong>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.zh-Hans.md">简体中文</a></p>
+<p align="center">
+  <a href="https://github.com/1103945342/Luros/releases"><img src="https://img.shields.io/github/v/release/1103945342/Luros?style=flat-square&color=5E28D6&label=Release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-16.0%2B-000000?style=flat-square&logo=apple&logoColor=white" alt="iOS and iPadOS 16.0 or later">
+  <img src="https://img.shields.io/badge/Bootstrap-RootHide%20%7C%20Rootless-14B8A6?style=flat-square" alt="RootHide and Rootless">
+  <img src="https://img.shields.io/badge/UI-13%20Languages-6366F1?style=flat-square" alt="13 Languages">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3B82F6?style=flat-square" alt="MIT License"></a>
+</p>
 
-Luros is an IDE for a jailbroken iPhone or iPad, iOS 16 or later, on roothide or rootless. You can write a tweak, an app, a command-line tool or a preference bundle and take it all the way through on the device: compile, sign, package, install, read the log, symbolicate a crash. No Mac, no Xcode, no Apple ID.
+<p align="center">
+  <b>English</b> · <a href="README.zh-Hans.md">简体中文</a>
+  &nbsp;|&nbsp;
+  <a href="https://1103945342.github.io/Luros/">Package Source</a> ·
+  <a href="https://github.com/1103945342/Luros/releases">Releases</a> ·
+  <a href="Documents/Releases/">Changelog</a>
+</p>
 
-![Preview](Documents/screenshots.jpg)
+<p align="center">
+  <img src="Documents/screenshots.jpg" alt="Luros" width="100%">
+</p>
 
-## This repository
+Luros is a full-featured on-device IDE for jailbroken iOS and iPadOS 16.0+ (both RootHide and rootless). Write, compile, sign, package, install, inspect logs, symbolicate crashes, and ship iOS tweaks, apps, command-line tools, preference bundles, and Android APKs directly from your device — no Mac, no Xcode, and no Apple ID required.
 
-Luros is a fork of [Apelin](https://github.com/owngoal-dev/Apelin). The package name, bundle ID, `lurosd` daemon and `luros-project.json` are ours, so it installs next to Apelin instead of over it. Since 0.3.4 the builds and releases come from this repository's CI: a tag publishes the packages that run produced, with `SHA256SUMS`, and nothing is rebuilt at release time.
+---
 
-What we've done on top of upstream:
+## Core Highlights
 
-- One package to install. `icli`, `irisind`, `irisin-install`, the four development extensions and the assembler and disassembler all live inside `Luros.app`, so neither Irisin nor icli has to be installed first.
-- A terminal and a file browser of our own. Open Terminal and Browse Files work without Fila or iGhostVT.
-- Every new project gets an Xcode project next to `luros-project.json`, which opens on a Mac as it is.
-- Third-Party Tools reads the repositories the device already has, works out what a missing tool needs, and installs the closure through irisind.
-- Agents can hand work to each other: the opener splits a job into steps with acceptance criteria, the children report back, and the whole assignment is sealed into one account that keeps what was delivered apart from what was only claimed.
-- Settings ▸ Memory keeps the agent's long-term notes on the device, where you can edit them.
-- GitHub does more than push. The app reads issues and pull requests, comments, closes, reopens, opens a pull request and merges it.
-- Builds are cached by their sources and flags, and only the newest two build folders are kept.
-- An app builds to an `.ipa` with its extensions under `PlugIns/`, and reinstalling the same bundle ID replaces it in place.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>iOS On-Device Build Pipeline</h3>
+      <ul>
+        <li><strong>Apple CLT &amp; SDKs:</strong> Side-by-side Command Line Tools (14.2–27.2) for C, C++, Objective-C &amp; Swift with automatic self-tests, plus SDK import from archives, folders, or Git branches.</li>
+        <li><strong>Templates &amp; Formats:</strong> UIKit apps (<code>.deb</code> or <code>.ipa</code> with <code>PlugIns/</code> extensions &amp; in-place bundle ID replacement), tweaks, CLI tools, preference bundles, custom build workspaces, and auto-generated <code>.xcodeproj</code> files.</li>
+        <li><strong>Protection &amp; Signing:</strong> Built-in LLVM IR string encryption, control-flow obfuscation, Objective-C symbol renaming, symbol stripping, incremental build caching, <code>ldid</code> signing, bundled installer daemon, and cross-bootstrap release publishing.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Android Development &amp; Wireless ADB</h3>
+      <ul>
+        <li><strong>On-Device Toolchain:</strong> Managed OpenJDK 17, Android SDK, Build-Tools, Gradle, CMake, and NDK setup with live download progress and cache management.</li>
+        <li><strong>Kotlin, Compose &amp; NDK:</strong> Compile Gradle projects directly on the phone with adaptive memory/CPU build profiles, release keystore injection, and <code>apksigner</code> verification.</li>
+        <li><strong>Wireless ADB:</strong> Pair once over Wi-Fi, manage connected Android devices, install signed APKs, and stream live <code>logcat</code> directly from Settings or the AI agent.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Multi-Provider AI Agent</h3>
+      <ul>
+        <li><strong>Flexible Backends:</strong> GitHub Copilot, Claude, ChatGPT Codex, DeepSeek, OpenCode, Antigravity, Trae, Raccoon, WorkBuddy, custom OpenAI-compatible endpoints, or API keys — with visual context &amp; quota progress bars.</li>
+        <li><strong>Safe Autonomous Workflow:</strong> Plan, Strict, Relaxed, and Full approval modes; every edit is checkpointed in Git for instant rewind, fork, or replay; mid-turn message queuing and steering.</li>
+        <li><strong>Deep Capabilities:</strong> Multi-agent sub-conversation delegation, editable on-device Memory, Skills &amp; slash commands, WeChat channel, Capstone disassembler, and Keystone assembler.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Full-Stack JS &amp; Native UIKit Plugins</h3>
+      <ul>
+        <li><strong>Complete Plugin Surface:</strong> Extend Luros with <code>manifest.json</code>, <code>backend.js</code>, and HTML panels (sheet or full-screen, safe-area &amp; keyboard aware) without restarting the app.</li>
+        <li><strong>Rich Integration Points:</strong> Custom agent tools, lifecycle hooks, prompt injections, chat cards, composer/navbar slots, sidebar entries, and scheduled background jobs.</li>
+        <li><strong>Direct UIKit Runtime (<code>ctx.native</code>):</strong> Safely inspect the view tree, hook Objective-C methods, and attach custom layers, paths, transforms, and animations — automatically tracked and cleanly reverted on unload.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Desktop Pet HUD</h3>
+      <ul>
+        <li><strong>System-Wide Overlay:</strong> A floating desktop companion visible across every app displaying live agent activity, speech bubbles, and interactive action menus.</li>
+        <li><strong>Tactile Interaction:</strong> Configurable size and lifetime, instant hide toggle, custom sprite packs, and accurate docked edge hit-testing that follows the drawn frame.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Self-Contained Workspace &amp; Git</h3>
+      <ul>
+        <li><strong>Built-In Essentials:</strong> Syntax-highlighted Runestone code editor, flicker-free PTY terminal with responsive keyboard resizing, structured file browser, and Third-Party Tools dependency resolver.</li>
+        <li><strong>Git &amp; GitHub Integration:</strong> Branches, stashes, squash, force-with-lease previews, automatic <code>luros-backup/&lt;time&gt;</code> safety snapshots, plus GitHub Issues &amp; Pull Requests review/merge.</li>
+        <li><strong>Stealth &amp; Maintenance:</strong> Isolated RootHide control paths inside the bootstrap, single-file toolchain/SDK/project portability, in-app self-updates with SHA-256 verification, and 13 interface languages.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-## What it does
+---
 
-**Building.** Apple's Command Line Tools are set up on the device, for C, C++ and Objective-C, with Swift as an option. Releases 14.2 to 27.2 stay side by side, and each one runs a self-test before it is registered; an interrupted setup picks up from its job record. iPhoneOS SDKs can be imported from an archive, a folder, or a branch of a one-SDK-per-branch repository, and every file is checked on the way in. Projects come from templates for tweaks, apps, CLI tools and preference bundles, from an empty workspace that keeps the repository's own build script, or as an app that builds to an `.ipa`. From there a build is signed with `ldid`, packaged, installed through the bundled irisind, and followed by a respring and a check that the tweak actually loaded. Distribute… checks a package before it goes out, builds a release for roothide and for rootless, and can publish either to a package repository of your own.
+## Installation
 
-**The agent.** It edits the project, builds and installs it, reads logs and crash reports, and takes screenshots. Model providers include GitHub Copilot, Claude, ChatGPT Codex, DeepSeek, OpenCode, Antigravity, Trae, Raccoon and WorkBuddy, any number of OpenAI-compatible endpoints, or a plain API key. Plan mode answers without touching anything; Strict, Relaxed and Full decide what it may do on its own, and a root command always asks. Messages sent mid-turn queue up or steer the running turn at its next input boundary. A turn can be rewound, forked, edited or deleted, and each one is checkpointed in git first. There are skills, tool extensions you install, memory, notifications, a WeChat channel for running a conversation from your phone, and a headless console for scripted tests.
+### Package Source (Recommended)
 
-**The device and git.** A code editor, a terminal whose scrollback is numbered and bounded, and a file browser that treats an SDK or toolchain folder as a record instead of something to edit by hand. Git covers branches, merges, tags, stashes, squash, a force-with-lease that shows what leaves the branch, and remote-wins with the lost work kept on `luros-backup/<time>`. A toolchain (`.apetc`), an SDK (`.apesdk`) or a project (`.apeproj`) moves between your own devices as one file and is rebuilt for the target's bootstrap. The app speaks thirteen languages.
+Add the official repository to your preferred package manager, or visit the [Luros Package Source](https://1103945342.github.io/Luros/) page:
 
-## Install
+```text
+https://1103945342.github.io/Luros/repo/
+```
 
-Download the package for your bootstrap from [Releases](https://github.com/1103945342/Luros/releases) and check it against `SHA256SUMS`:
+Once Luros is installed, future releases can be checked, verified against `SHA256SUMS`, and installed directly inside the app via **Settings ▸ About ▸ Check for Updates**.
 
-| Bootstrap | Package |
-| --- | --- |
-| roothide | `com.fluoxetine.luros_<version>_iphoneos-arm64e.deb` |
-| rootless (`/var/jb`) | `com.fluoxetine.luros_<version>_iphoneos-arm64.deb` |
+### Direct `.deb` Download
 
-iOS or iPadOS 16.0 or later, an A12 chip or later. Irisin and icli don't have to be installed: Luros carries the daemon it installs through and the tool it drives the device with. Which iOS versions and CPUs can run Swift depends on the toolchain release — [Compatibility](Documents/Compatibility.md) lists them.
+Download the package matching your jailbreak bootstrap from [Releases](https://github.com/1103945342/Luros/releases) and verify its checksum against `SHA256SUMS`:
 
-The app carries the four project templates and the agent's assembler and disassembler, so no extension package is needed:
+| Bootstrap | Architecture | Package Filename |
+| --- | --- | --- |
+| **RootHide** | `iphoneos-arm64e` | `com.fluoxetine.luros_<version>_iphoneos-arm64e.deb` |
+| **Rootless** (`/var/jb`) | `iphoneos-arm64` | `com.fluoxetine.luros_<version>_iphoneos-arm64.deb` |
 
-| Component | Adds |
+> [!NOTE]
+> **Requirements:** iOS or iPadOS 16.0 or later on an A12 chip or newer. Luros ships as a single self-contained `.deb` — no external installer daemon, terminal, or file browser package is required. Check [Compatibility](Documents/Compatibility.md) for Swift toolchain OS/CPU support.
+
+<details>
+<summary>Bundled Templates &amp; Agent Extensions (included inside Luros.app)</summary>
+
+Luros carries all four project templates and the agent's assembler and disassembler out of the box. Installing a standalone copy overrides the bundled version, and Luros continues working if any extension is removed.
+
+| Component | Provides |
 | --- | --- |
 | `com.fluoxetine.luros.dev.app` | UIKit apps in Objective-C or Swift |
-| `com.fluoxetine.luros.dev.tweak` | Tweaks |
+| `com.fluoxetine.luros.dev.tweak` | Tweaks (requires an injection framework on the target device; Luros itself does not) |
 | `com.fluoxetine.luros.dev.cli` | Command-line tools in C or Objective-C |
-| `com.fluoxetine.luros.dev.preferences` | Preference bundles |
-| `com.fluoxetine.luros.agent-tools.disassembler` | A disassembler for the agent, on Capstone |
-| `com.fluoxetine.luros.agent-tools.assembler` | An assembler for the agent, on Keystone (GPL-2.0; its source is published with each release) |
+| `com.fluoxetine.luros.dev.preferences` | Settings preference bundles |
+| `com.fluoxetine.luros.agent-tools.disassembler` | Agent disassembler powered by Capstone |
+| `com.fluoxetine.luros.agent-tools.assembler` | Agent assembler powered by Keystone (GPL-2.0; source published with each release) |
 
-An extension package installed on its own wins over the bundled copy, and Luros still works if you remove one. The tweak template depends on an injection framework, which Luros itself does not.
+</details>
 
-Each version's notes are in [Documents/Releases](Documents/Releases/); `main` is ahead of the newest published release.
+---
 
 ## Open in Luros
 
-A repository's README can carry a button that opens the repository in Luros, which asks before importing it into a new project:
+Repository READMEs can include an **Open in Luros** badge so users can inspect and import a repository with confirmation before anything runs:
 
 ```markdown
 [![Open in Luros](https://1103945342.github.io/Luros/open/badge.svg)](https://1103945342.github.io/Luros/open/?url=https%3A%2F%2Fgithub.com%2Fowner%2Frepo)
 ```
 
-`url` is the repository's HTTPS address, URL-encoded. Add `&branch=<name>` to check out a branch other than the default. The link carries nothing else: no command, no message for the agent and no credential. Luros shows the address, the branch and the new project's name, and imports only once you confirm. Nothing in the repository runs, and nothing is sent to the agent. A private repository needs Sign In with GitHub in Settings ▸ Git. Without Luros, the page explains how to install it and lets you copy the address.
-
-## Report a problem
-
-Choose Report a Problem in Settings, or [open an issue on GitHub](https://github.com/1103945342/Luros/issues/new). Search the existing issues first to avoid duplicates.
-
-If Luros crashes, or a build or an installation fails, include the log from Settings ▸ Logs. The log may contain your project names, paths and repository addresses, so read it before you share it.
-
-## Privacy
-
-Agent and git credentials stay in the keychain, on this device, and are never synced. There is no telemetry: a conversation goes only to the model provider you signed in to, and the diagnostic journal is redacted before it is written.
-
-## Build from source
-
-Open `Luros.xcodeproj` in the newest Xcode. To build the packages:
-
-```sh
-make harness      # run the tests on the Mac
-make check        # project, packaging, string and accessibility checks
-make deb-all      # build the roothide and rootless packages
-make install DEVICE_HOST=<address> FLAVOR=roothide
-```
-
-You need `dpkg`, `ldid`, `zstd` and `swiftformat` from your preferred package manager. There is no Simulator build. Notes for contributors are in [AGENTS.md](AGENTS.md), and the [console](Documents/Console.md) drives the app headless.
-
-## Credits
-
-Luros is a fork of [Apelin](https://github.com/owngoal-dev/Apelin) by OwnGoal Studio, under the same MIT licence. Apple's Command Line Tools and iPhoneOS SDKs remain Apple's, under Apple's terms; Luros never ships them. The SDK source it reads by default is [1103945342/iOS-SDKs](https://github.com/1103945342/iOS-SDKs), after [owngoal-dev/iOS-SDKs](https://github.com/owngoal-dev/iOS-SDKs) and [xybp888/iOS-SDKs](https://github.com/xybp888/iOS-SDKs). Third-party notices are in [Licenses/](Licenses/) and in the app under Settings ▸ Open Source Licenses.
+Set `url` to the URL-encoded HTTPS repository address and optionally append `&branch=<name>`. No commands, prompts, or credentials are passed through the link. Private repositories require signing in under **Settings ▸ Git**.
 
 ---
 
-Copyright © 2026 OwnGoal Studio and the Luros contributors. Released under the [MIT License](LICENSE).
+## Build from Source
+
+Luros supports both **on-device incremental builds** and **macOS Xcode builds** (there is no Simulator target):
+
+- **On-Device Self-Build:** Follow [On-Device Build Guide](Documents/OnDeviceBuild.md) (`Scripts/build-on-device.sh` / `Scripts/ondevice`).
+- **Mac / Xcode Build:** Open `Luros.xcodeproj` in the latest Xcode. Install `dpkg`, `ldid`, `zstd`, and `swiftformat` from your preferred package manager, then run:
+
+```sh
+make harness      # run unit & harness tests on Mac
+make check        # project, packaging, string, and accessibility gates
+make deb-all      # package both RootHide and rootless .debs
+make install DEVICE_HOST=<address> FLAVOR=roothide
+```
+
+Contributor conventions are documented in [AGENTS.md](AGENTS.md), and [Console](Documents/Console.md) documents headless scripted automation.
+
+---
+
+## Documentation
+
+| Guide | Topic |
+| --- | --- |
+| [Releases](Documents/Releases/) | Per-version changelogs (`main` tracks ahead of the latest tag) |
+| [Compatibility](Documents/Compatibility.md) | iOS version, architecture & Swift toolchain compatibility matrix |
+| [Plugins](Documents/Plugins.md) | Full-stack JavaScript plugin manifest, hooks, panels & UI slots |
+| [Native UI (Plugins)](Documents/PluginNative.md) | `ctx.native` Objective-C runtime, view tree & tracked hooks |
+| [On-Device Build](Documents/OnDeviceBuild.md) | Building & deploying Luros directly on a jailbroken iOS device |
+| [Distribution](Documents/Distribution.md) | Cross-bootstrap packaging, validation & repository publishing |
+| [Xcode Integration](Documents/Xcode.md) | Generated `.xcodeproj` workflows & Mac synchronization |
+| [Headless Console](Documents/Console.md) | Scripted headless agent & IDE automation |
+
+---
+
+## Privacy & Feedback
+
+- **Privacy:** Agent and Git credentials live strictly in the local device Keychain and never sync. There is zero telemetry — prompts go only to the provider you configure, and diagnostic journals are redacted before disk write.
+- **Report a Problem:** Use **Settings ▸ Report a Problem** or [open a GitHub issue](https://github.com/1103945342/Luros/issues/new). Please search existing issues first and attach logs from **Settings ▸ Logs** after reviewing them for private project names or paths.
+
+## Acknowledgements & License
+
+Apple's Command Line Tools and iPhoneOS SDKs remain Apple's property under Apple's terms and are never distributed by Luros; the default SDK index points to [1103945342/iOS-SDKs](https://github.com/1103945342/iOS-SDKs). Third-party open-source notices are available in [Licenses/](Licenses/) and in-app under **Settings ▸ Open Source Licenses**.
+
+Released under the [MIT License](LICENSE).

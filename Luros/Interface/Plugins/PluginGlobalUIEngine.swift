@@ -1046,7 +1046,7 @@ private final class PluginTableFooterPanelView: UIView, PluginInjectedMarker {
         hStack.translatesAutoresizingMaskIntoConstraints = false
 
         if let toggleValue = patch.toggleValue {
-            let toggle = UISwitch()
+            let toggle = LurosSwitch.make()
             toggle.isOn = toggleValue
             toggle.accessibilityLabel = titleLabel.text
             toggle.addAction(UIKit.UIAction { [weak toggle] _ in
@@ -1190,7 +1190,9 @@ private final class PluginOverlayWidgetView: UIView {
     private let onMove: (CGPoint) -> Void
     private var onTap: () -> Void
 
-    private let backdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+    private var blurBackdrop: UIVisualEffectView?
+    private var glassBackdrop: LiquidGlassView?
+    private let backdropContent: UIView
     private let ring = ProgressRing()
     private let iconView = UIImageView()
     private let label = UILabel()
@@ -1203,31 +1205,50 @@ private final class PluginOverlayWidgetView: UIView {
         self.item = item
         self.onMove = onMove
         self.onTap = onTap
+        if #available(iOS 26, *) {
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+            effect.clipsToBounds = true
+            effect.layer.cornerCurve = .continuous
+            effect.layer.borderWidth = 1.0 / UIScreen.main.scale
+            blurBackdrop = effect
+            backdropContent = effect.contentView
+        } else {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.16)),
+                shape: .capsule,
+                isInteractive: false
+            )
+            glass.captureScale = 1.0
+            glassBackdrop = glass
+            backdropContent = glass.contentView
+        }
         super.init(frame: .zero)
+        clipsToBounds = false
 
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.16
-        layer.shadowRadius = 8
-        layer.shadowOffset = CGSize(width: 0, height: 3)
-
-        backdrop.clipsToBounds = true
-        backdrop.layer.cornerCurve = .continuous
-        backdrop.layer.borderWidth = 1.0 / UIScreen.main.scale
-        addSubview(backdrop)
+        if let blurBackdrop {
+            layer.shadowColor = UIColor.black.cgColor
+            layer.shadowOpacity = 0.16
+            layer.shadowRadius = 8
+            layer.shadowOffset = CGSize(width: 0, height: 3)
+            addSubview(blurBackdrop)
+        } else if let glassBackdrop {
+            LiquidGlassPreset.bind(glassBackdrop) { LiquidGlassPreset.control(shadowOpacity: 0.16) }
+            addSubview(glassBackdrop)
+        }
 
         ring.isUserInteractionEnabled = false
-        backdrop.contentView.addSubview(ring)
+        backdropContent.addSubview(ring)
 
         iconView.contentMode = .scaleAspectFit
         iconView.isUserInteractionEnabled = false
-        backdrop.contentView.addSubview(iconView)
+        backdropContent.addSubview(iconView)
 
         label.isUserInteractionEnabled = false
         label.textAlignment = .center
-        backdrop.contentView.addSubview(label)
+        backdropContent.addSubview(label)
 
         tapButton.addTarget(self, action: #selector(handleTap), for: .touchUpInside)
-        backdrop.contentView.addSubview(tapButton)
+        backdropContent.addSubview(tapButton)
 
         panGesture.addTarget(self, action: #selector(handlePan(_:)))
         addGestureRecognizer(panGesture)
@@ -1267,7 +1288,7 @@ private final class PluginOverlayWidgetView: UIView {
         panGesture.isEnabled = newItem.draggable
         tapButton.accessibilityLabel = newItem.title
         let tint = PluginSlotColor.resolve(newItem.color)
-        backdrop.layer.borderColor = tint.withAlphaComponent(0.35).cgColor
+        blurBackdrop?.layer.borderColor = tint.withAlphaComponent(0.35).cgColor
 
         if newItem.kind == "html" {
             ring.isHidden = true
@@ -1285,7 +1306,7 @@ private final class PluginOverlayWidgetView: UIView {
                 wv.scrollView.isScrollEnabled = false
                 wv.dataDetectorTypes = []
                 wv.allowsInlineMediaPlayback = true
-                backdrop.contentView.addSubview(wv)
+                backdropContent.addSubview(wv)
                 webView = wv
             }
             wv.isHidden = false
@@ -1345,17 +1366,28 @@ private final class PluginOverlayWidgetView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        backdrop.frame = bounds
-        backdrop.layer.cornerRadius = item.kind == "html" ? 14 : min(bounds.width, bounds.height) / 2
-        tapButton.frame = backdrop.contentView.bounds
-        webView?.frame = backdrop.contentView.bounds
+        blurBackdrop?.frame = bounds
+        blurBackdrop?.layer.cornerRadius = item.kind == "html" ? 14 : min(bounds.width, bounds.height) / 2
+        if let glassBackdrop {
+            glassBackdrop.frame = bounds
+            switch item.kind {
+            case "ring", "button":
+                glassBackdrop.shape = .circle
+            case "html":
+                glassBackdrop.shape = .roundedRect(cornerRadius: 14, continuous: true)
+            default:
+                glassBackdrop.shape = .capsule
+            }
+        }
+        tapButton.frame = backdropContent.bounds
+        webView?.frame = backdropContent.bounds
 
         switch item.kind {
         case "ring":
-            ring.frame = backdrop.contentView.bounds.insetBy(dx: 7, dy: 7)
-            label.frame = backdrop.contentView.bounds.insetBy(dx: 4, dy: 4)
+            ring.frame = backdropContent.bounds.insetBy(dx: 7, dy: 7)
+            label.frame = backdropContent.bounds.insetBy(dx: 4, dy: 4)
         case "button":
-            iconView.frame = backdrop.contentView.bounds.insetBy(dx: 10, dy: 10)
+            iconView.frame = backdropContent.bounds.insetBy(dx: 10, dy: 10)
         case "pill":
             iconView.frame = CGRect(x: 10, y: (bounds.height - 16) / 2, width: 16, height: 16)
             label.frame = CGRect(x: 30, y: 0, width: max(20, bounds.width - 40), height: bounds.height)

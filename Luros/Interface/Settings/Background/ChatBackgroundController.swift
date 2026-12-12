@@ -18,6 +18,7 @@ final class ChatBackgroundController: TableController {
         case papers
         case picture
         case bubbles
+        case glass
     }
 
     private enum Row: Hashable {
@@ -28,6 +29,7 @@ final class ChatBackgroundController: TableController {
         case opacity
         case remove
         case bubble(ChatBubbleStyle)
+        case clearGlass
     }
 
     private struct RowContent: Equatable {
@@ -65,8 +67,14 @@ final class ChatBackgroundController: TableController {
             switch section {
             case .papers: String(localized: "Chat Background")
             case .bubbles: String(localized: "Bubbles")
+            case .glass: String(localized: "Liquid Glass")
             case .plain, .picture: nil
             }
+        }
+        dataSource.footerTitle = { section in
+            section == .glass
+                ? String(localized: "Uses frosted Regular glass by default. Turn on for crystal-clear glass.")
+                : nil
         }
         updateRows()
     }
@@ -150,6 +158,17 @@ final class ChatBackgroundController: TableController {
                 ),
             )
         }))
+        if #unavailable(iOS 26) {
+            sections.append((.glass, [
+                RowContent(
+                    row: .clearGlass,
+                    title: String(localized: "Clear Glass"),
+                    detail: nil,
+                    selected: false,
+                    preview: nil,
+                ),
+            ]))
+        }
         dataSource.update(sections, reconfigure: true)
     }
 
@@ -172,6 +191,7 @@ final class ChatBackgroundController: TableController {
             content.imageProperties.cornerRadius = 4
         }
         cell.contentConfiguration = content
+        cell.accessoryView = nil
         switch value.row {
         case .none, .paper, .image, .bubble:
             cell.accessoryType = value.selected ? .checkmark : .none
@@ -187,6 +207,24 @@ final class ChatBackgroundController: TableController {
             cell.accessibilityTraits = [.button]
             content.textProperties.color = .systemRed
             cell.contentConfiguration = content
+        case .clearGlass:
+            cell.clipsToBounds = false
+            cell.contentView.clipsToBounds = false
+            let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
+            toggle.removeTarget(nil, action: nil, for: .valueChanged)
+            toggle.isOn = LiquidGlassAppearance.isClearStyle
+            toggle.accessibilityLabel = value.title
+            toggle.addAction(
+                UIAction(identifier: UIAction.Identifier("clear-glass")) { [weak toggle] _ in
+                    guard let toggle else { return }
+                    LiquidGlassAppearance.isClearStyle = toggle.isOn
+                },
+                for: .valueChanged,
+            )
+            cell.accessoryView = toggle
+            cell.accessoryType = .none
+            cell.selectionStyle = .none
+            cell.accessibilityTraits = []
         case .opacity:
             break
         }
@@ -219,6 +257,8 @@ final class ChatBackgroundController: TableController {
             }
         case .remove:
             confirmRemoval()
+        case .clearGlass:
+            break
         }
     }
 
@@ -365,13 +405,24 @@ extension ChatBackgroundController: UIColorPickerViewControllerDelegate {
 private final class OpacityCell: UITableViewCell {
     private let title = UILabel()
     private let value = UILabel()
-    private let slider = UISlider()
+    private let nativeSlider: UISlider?
+    private let glassSlider: LiquidGlassSlider?
+    private var sliderControl: UIView { nativeSlider ?? glassSlider! }
     /// Called with the stepped value (0.01 ... 1) while the slider moves.
     var onChange: ((Double) -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        if #available(iOS 26, *) {
+            nativeSlider = UISlider()
+            glassSlider = nil
+        } else {
+            nativeSlider = nil
+            glassSlider = LiquidGlassSlider()
+        }
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
+        clipsToBounds = false
+        contentView.clipsToBounds = false
         title.text = String(localized: "Opacity")
         title.font = .preferredFont(forTextStyle: .body)
         title.adjustsFontForContentSizeCategory = true
@@ -382,11 +433,20 @@ private final class OpacityCell: UITableViewCell {
         value.textAlignment = .right
         value.isAccessibilityElement = false
         value.setContentCompressionResistancePriority(.required, for: .horizontal)
-        slider.minimumValue = 0.01
-        slider.maximumValue = 1
-        slider.isContinuous = true
-        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
-        for view in [title, value, slider] {
+        if let nativeSlider {
+            nativeSlider.minimumValue = 0.01
+            nativeSlider.maximumValue = 1
+            nativeSlider.isContinuous = true
+            nativeSlider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+        } else if let glassSlider {
+            glassSlider.minimumValue = 0.01
+            glassSlider.maximumValue = 1
+            glassSlider.activeTrackColor = .tintColor
+            glassSlider.onValueChanged = { [weak self] val in
+                self?.handleOpacityChanged(Double(val))
+            }
+        }
+        for view in [title, value, sliderControl] {
             view.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(view)
         }
@@ -396,10 +456,10 @@ private final class OpacityCell: UITableViewCell {
             title.trailingAnchor.constraint(lessThanOrEqualTo: value.leadingAnchor, constant: -8),
             value.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             value.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor),
-            slider.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            slider.trailingAnchor.constraint(equalTo: value.trailingAnchor),
-            slider.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 6),
-            slider.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
+            sliderControl.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            sliderControl.trailingAnchor.constraint(equalTo: value.trailingAnchor),
+            sliderControl.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 6),
+            sliderControl.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
         ])
     }
 
@@ -409,16 +469,22 @@ private final class OpacityCell: UITableViewCell {
     }
 
     func configure(_ opacity: Double) {
-        slider.value = Float(opacity)
-        slider.accessibilityLabel = title.text
+        nativeSlider?.value = Float(opacity)
+        glassSlider?.setValue(CGFloat(opacity), animated: false)
+        sliderControl.accessibilityLabel = title.text
         value.text = Preferences.percentText(opacity)
-        slider.accessibilityValue = value.text
+        sliderControl.accessibilityValue = value.text
     }
 
     @objc dynamic private func sliderChanged() {
-        let stepped = (Double(slider.value) * 100).rounded() / 100
+        guard let nativeSlider else { return }
+        handleOpacityChanged(Double(nativeSlider.value))
+    }
+
+    private func handleOpacityChanged(_ rawValue: Double) {
+        let stepped = (rawValue * 100).rounded() / 100
         value.text = Preferences.percentText(stepped)
-        slider.accessibilityValue = value.text
+        sliderControl.accessibilityValue = value.text
         onChange?(stepped)
     }
 }

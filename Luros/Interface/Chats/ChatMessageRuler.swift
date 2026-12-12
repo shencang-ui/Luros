@@ -35,6 +35,12 @@ final class ChatMessageRuler: UIView {
 
     private let track = GlassSurfaceView(cornerRadius: ChatMessageRuler.railWidth / 2)
     private let ticks = CAShapeLayer()
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            track.backdropSourceView = backdropSourceView
+        }
+    }
     private let current = CAShapeLayer()
     private let preview = RulerPreview()
     private let feedback = UISelectionFeedbackGenerator()

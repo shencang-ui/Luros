@@ -60,4 +60,10 @@ final class ComposerControlPanel: ComposerSectionView {
         guard isPanelOpen.value else { return }
         toggle()
     }
+
+    func setBackdropSourceView(_ sourceView: UIView?) {
+        for button in buttons {
+            button.backdropSourceView = sourceView
+        }
+    }
 }

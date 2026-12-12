@@ -594,6 +594,20 @@ extension GitBranchesPage: UITableViewDataSource, UITableViewDelegate {
             }
         })
     }
+
+    func scrollViewDidScroll(_: UIScrollView) {
+        host?.gitInvalidateTabsBackdrop(force: false)
+    }
+
+    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            host?.gitInvalidateTabsBackdrop(force: true)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_: UIScrollView) {
+        host?.gitInvalidateTabsBackdrop(force: true)
+    }
 }
 
 // MARK: - Cells

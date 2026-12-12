@@ -134,9 +134,9 @@ final class ModelParameterFormController: TableController {
     private var values: ModelParameters.Values
     private var window = UITextField()
     private var output = UITextField()
-    private var follow = UISwitch()
-    private var images = UISwitch()
-    private var reasoning = UISwitch()
+    private var follow = LurosSwitch.make()
+    private var images = LurosSwitch.make()
+    private var reasoning = LurosSwitch.make()
 
     private enum Section: Hashable { case catalog, window, output, model }
     private enum Row: Hashable { case entry, follow, window, output, images, reasoning }
@@ -229,7 +229,7 @@ final class ModelParameterFormController: TableController {
 
     /// A row that names its switch: the switch speaks its own on and off, and
     /// the row's name is what tells it apart from the others.
-    private func switchCell(_ toggle: UISwitch, titled title: String) -> UITableViewCell {
+    private func switchCell(_ toggle: UIControl & LurosToggleControl, titled title: String) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var content = cell.defaultContentConfiguration()
         content.text = title

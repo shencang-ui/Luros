@@ -12,29 +12,50 @@ final class GitGlassTabs: UIView {
     /// Called when the reader picks a segment.
     var onSelect: ((Int) -> Void)?
 
-    private let glass = UIVisualEffectView()
-    private let control: UISegmentedControl
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidSegmented?.backdropSourceView = backdropSourceView
+        }
+    }
+
+    private var glass: UIVisualEffectView?
+    private var control: UISegmentedControl?
+    private var liquidSegmented: LiquidGlassSegmentedControl?
     private var observer: NSObjectProtocol?
 
     init(titles: [String]) {
-        control = UISegmentedControl(items: titles)
         super.init(frame: .zero)
+        clipsToBounds = false
 
-        glass.layer.cornerRadius = 23
-        glass.layer.cornerCurve = .continuous
-        glass.clipsToBounds = true
-        glass.contentView.backgroundColor = .clear
-        addSubview(glass)
-        glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        if #available(iOS 26.0, *) {
+            let effect = UIVisualEffectView()
+            effect.layer.cornerRadius = 23
+            effect.layer.cornerCurve = .continuous
+            effect.clipsToBounds = true
+            effect.contentView.backgroundColor = .clear
+            addSubview(effect)
+            effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
 
-        control.selectedSegmentIndex = UISegmentedControl.noSegment
-        control.backgroundColor = .clear
-        control.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
-        // No title attributes: the platform draws the titles, and scales them
-        // with the reader's text size, which a font set here would freeze.
-        glass.contentView.addSubview(control)
-        control.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7))
+            let segmented = UISegmentedControl(items: titles)
+            segmented.selectedSegmentIndex = UISegmentedControl.noSegment
+            segmented.backgroundColor = .clear
+            segmented.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
+            // No title attributes: the platform draws the titles, and scales them
+            // with the reader's text size, which a font set here would freeze.
+            effect.contentView.addSubview(segmented)
+            segmented.snp.makeConstraints { make in
+                make.edges.equalToSuperview().inset(UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7))
+            }
+            glass = effect
+            control = segmented
+        } else {
+            let segmented = LiquidGlassSegmentedControl(titles: titles)
+            segmented.onSelect = { [weak self] index in
+                self?.onSelect?(index)
+            }
+            addSubview(segmented)
+            segmented.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidSegmented = segmented
         }
 
         observer = NotificationCenter.default.addObserver(
@@ -57,6 +78,7 @@ final class GitGlassTabs: UIView {
     }
 
     @objc private dynamic func applySurfaceAppearance() {
+        guard let glass else { return }
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
         let pixel = Hairline.length(for: self)
@@ -71,8 +93,6 @@ final class GitGlassTabs: UIView {
             glass.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
             if #available(iOS 26.0, *) {
                 glass.effect = UIGlassEffect(style: .regular)
-            } else {
-                glass.effect = UIBlurEffect(style: .systemThickMaterial)
             }
         }
     }
@@ -82,11 +102,16 @@ final class GitGlassTabs: UIView {
 
     /// The segment that is shown, without telling the reader's handler.
     func select(_ index: Int) {
-        guard index >= 0, index < control.numberOfSegments, control.selectedSegmentIndex != index else { return }
-        control.selectedSegmentIndex = index
+        if let control {
+            guard index >= 0, index < control.numberOfSegments, control.selectedSegmentIndex != index else { return }
+            control.selectedSegmentIndex = index
+        } else {
+            liquidSegmented?.select(index, animated: true)
+        }
     }
 
     @objc private func selectionChanged() {
+        guard let control else { return }
         onSelect?(control.selectedSegmentIndex)
     }
 }

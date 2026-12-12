@@ -282,12 +282,13 @@ final class DesktopPetController: TableController {
             content.text = row.title
             cell.contentConfiguration = content
             cell.selectionStyle = .none
-            let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
+            let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
             toggle.isOn = switchOn
             toggle.accessibilityLabel = row.title
             let rowID = row.id
+            toggle.removeTarget(nil, action: nil, for: .valueChanged)
             toggle.addAction(UIAction(identifier: UIAction.Identifier("pet-switch")) { [weak self] action in
-                guard let sender = action.sender as? UISwitch else { return }
+                guard let sender = action.sender as? LurosToggleControl else { return }
                 self?.switchChanged(rowID, isOn: sender.isOn)
             }, for: .valueChanged)
             cell.accessoryView = toggle
@@ -708,13 +709,24 @@ private final class DesktopPetPreviewHeader: UIView {
 private final class DesktopPetSliderCell: UITableViewCell {
     private let titleLabel = UILabel()
     private let valueLabel = UILabel()
-    private let slider = UISlider()
+    private let nativeSlider: UISlider?
+    private let glassSlider: LiquidGlassSlider?
+    private var sliderControl: UIView { nativeSlider ?? glassSlider! }
     private var step: Float = 1
     private var onChange: ((Float) -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        if #available(iOS 26, *) {
+            nativeSlider = UISlider()
+            glassSlider = nil
+        } else {
+            nativeSlider = nil
+            glassSlider = LiquidGlassSlider()
+        }
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         selectionStyle = .none
+        clipsToBounds = false
+        contentView.clipsToBounds = false
 
         titleLabel.font = .preferredFont(forTextStyle: .body)
         valueLabel.font = .preferredFont(forTextStyle: .subheadline)
@@ -725,12 +737,20 @@ private final class DesktopPetSliderCell: UITableViewCell {
         topRow.axis = .horizontal
         topRow.spacing = 8
 
-        slider.isContinuous = true
-        slider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+        if let nativeSlider {
+            nativeSlider.isContinuous = true
+            nativeSlider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+        } else if let glassSlider {
+            glassSlider.activeTrackColor = .tintColor
+            glassSlider.onValueChanged = { [weak self] val in
+                self?.handleStepChanged(Float(val))
+            }
+        }
 
-        let stack = UIStackView(arrangedSubviews: [topRow, slider])
+        let stack = UIStackView(arrangedSubviews: [topRow, sliderControl])
         stack.axis = .vertical
         stack.spacing = 6
+        stack.clipsToBounds = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stack)
 
@@ -760,18 +780,32 @@ private final class DesktopPetSliderCell: UITableViewCell {
         valueLabel.text = valueText
         self.step = step
         self.onChange = onChange
-        slider.minimumValue = min
-        slider.maximumValue = max
-        if abs(slider.value - value) > 0.01 {
-            slider.value = value
+        if let nativeSlider {
+            nativeSlider.minimumValue = min
+            nativeSlider.maximumValue = max
+            if abs(nativeSlider.value - value) > 0.01 {
+                nativeSlider.value = value
+            }
+        } else if let glassSlider {
+            glassSlider.minimumValue = CGFloat(min)
+            glassSlider.maximumValue = CGFloat(max)
+            if abs(Float(glassSlider.value) - value) > 0.01 {
+                glassSlider.setValue(CGFloat(value), animated: false)
+            }
         }
-        slider.accessibilityLabel = title
-        slider.accessibilityValue = valueText
+        sliderControl.accessibilityLabel = title
+        sliderControl.accessibilityValue = valueText
     }
 
     @objc private func sliderChanged() {
-        let stepped = (slider.value / step).rounded() * step
-        slider.setValue(stepped, animated: false)
+        guard let nativeSlider else { return }
+        handleStepChanged(nativeSlider.value)
+    }
+
+    private func handleStepChanged(_ rawValue: Float) {
+        let stepped = (rawValue / step).rounded() * step
+        nativeSlider?.setValue(stepped, animated: false)
+        glassSlider?.setValue(CGFloat(stepped), animated: false)
         onChange?(stepped)
     }
 }

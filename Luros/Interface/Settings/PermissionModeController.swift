@@ -195,7 +195,7 @@ final class PermissionModeController: TableController {
             content.leadingGlyph(row.id == .asksBeforeScreen ? .screenAccess : .unlock)
             cell.contentConfiguration = content
             cell.selectionStyle = .none
-            let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
+            let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
             toggle.isOn = row.selected
             toggle.isEnabled = row.enabled
             toggle.removeTarget(nil, action: nil, for: .valueChanged)
@@ -242,12 +242,14 @@ final class PermissionModeController: TableController {
 
     // MARK: - Changes
 
-    @objc private dynamic func asksBeforeScreenChanged(_ toggle: UISwitch) {
+    @objc private dynamic func asksBeforeScreenChanged(_ sender: UIControl) {
+        guard let toggle = sender as? LurosToggleControl else { return }
         AgentPermissions.asksBeforeScreen = toggle.isOn
         updateRows()
     }
 
-    @objc private dynamic func allowsUnlockChanged(_ toggle: UISwitch) {
+    @objc private dynamic func allowsUnlockChanged(_ sender: UIControl) {
+        guard let toggle = sender as? LurosToggleControl else { return }
         guard toggle.isOn else {
             AgentPermissions.allowsUnlock = false
             updateRows()

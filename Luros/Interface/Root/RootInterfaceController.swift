@@ -442,8 +442,12 @@ final class RootInterfaceController: UIViewController {
 
     @objc private dynamic func animateLayout(velocity: CGFloat = 0, completion: (() -> Void)? = nil) {
         // shown before it moves in; hidden only once it is out
+        let revealingSidebar = sidebarNavigation.view.isHidden
         sidebarNavigation.view.isHidden = false
         shade.isHidden = !isDrawer
+        if revealingSidebar {
+            sidebar.invalidateBackdrop()
+        }
         UIView.animate(
             withDuration: 0.4,
             delay: 0,
@@ -520,8 +524,12 @@ final class RootInterfaceController: UIViewController {
         case .began:
             panStart = drawerProgress
             navigator.view.endEditing(true)
+            let revealingSidebar = sidebarNavigation.view.isHidden
             sidebarNavigation.view.isHidden = false
             shade.isHidden = false
+            if revealingSidebar {
+                sidebar.invalidateBackdrop()
+            }
         case .changed:
             let travel = view.directionalOffset(pan.translation(in: view).x)
             drawerProgress = min(max(panStart + travel / width, 0), 1)
@@ -714,17 +722,29 @@ final class RootInterfaceController: UIViewController {
                 item.leftItemsSupplementBackButton = true
             }
             let shown = isSidebarShown
-            leading.insert(
-                RootBarItem(
-                    image: UIImage(systemName: isDrawer ? "line.3.horizontal" : "sidebar.leading"),
+            let symbolName = isDrawer ? "line.3.horizontal" : "sidebar.leading"
+            let label = shown
+                ? String(localized: "Hide Sidebar")
+                : String(localized: "Show Sidebar")
+            let barItem: RootBarItem
+            if #available(iOS 26, *) {
+                barItem = RootBarItem(
+                    image: UIImage(systemName: symbolName),
                     primaryAction: UIAction { [weak self] _ in self?.toggleSidebar() },
-                ).then {
-                    $0.accessibilityLabel = shown
-                        ? String(localized: "Hide Sidebar")
-                        : String(localized: "Show Sidebar")
-                },
-                at: 0,
-            )
+                )
+            } else {
+                let button = LiquidGlassBarButton(
+                    shape: .circle(diameter: 38),
+                    image: UIImage(systemName: symbolName),
+                    shadowOpacity: 0,
+                )
+                button.accessibilityLabel = label
+                button.backdropSourceView = (controller as? ChatController)?.backdropSourceView
+                button.addAction(UIAction { [weak self] _ in self?.toggleSidebar() }, for: .touchUpInside)
+                barItem = RootBarItem(customView: button)
+            }
+            barItem.accessibilityLabel = label
+            leading.insert(barItem, at: 0)
         }
         item.leftBarButtonItems = leading.isEmpty ? nil : leading
         item.rightBarButtonItems = trailing.isEmpty ? nil : trailing

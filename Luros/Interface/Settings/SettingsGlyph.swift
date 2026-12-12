@@ -65,6 +65,8 @@ enum SettingsGlyph {
     case catalogEntry
     case parameter
     case version
+    case update
+    case sourceCode
     case licenses
     case logs
     case title
@@ -141,6 +143,8 @@ enum SettingsGlyph {
         case .catalogEntry: UIImage(systemName: "book", withConfiguration: Self.configuration)
         case .parameter: UIImage(systemName: "slider.horizontal.3", withConfiguration: Self.configuration)
         case .version: UIImage(systemName: "number", withConfiguration: Self.configuration)
+        case .update: UIImage(systemName: "arrow.down.circle", withConfiguration: Self.configuration)
+        case .sourceCode: UIImage(systemName: "chevron.left.forwardslash.chevron.right", withConfiguration: Self.configuration)
         case .code: UIImage(systemName: "number", withConfiguration: Self.configuration)
         case .licenses: UIImage(systemName: "doc.text", withConfiguration: Self.configuration)
         case .logs: UIImage(systemName: "doc.text.magnifyingglass", withConfiguration: Self.configuration)

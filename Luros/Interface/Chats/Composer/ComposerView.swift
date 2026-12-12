@@ -53,6 +53,7 @@ class ComposerView: ComposerSectionView {
 
     let shadowContainer = UIView()
     private var glassEffectView: UIVisualEffectView?
+    private var liquidGlassView: LiquidGlassView?
     /// Over the ground and everything on it, taking only drags; its colour
     /// shows while one is over it.
     let dropContainer = ComposerDropView()
@@ -99,7 +100,7 @@ class ComposerView: ComposerSectionView {
         // The app's own commands; the agent's skills arrive with the listing,
         // and a plugin's commands are read where they live.
         commands.register(actions: [CompactCommand(), UsageCommand(), InitProjectCommand()])
-        shadowContainer.layer.cornerRadius = 16
+        shadowContainer.layer.cornerRadius = ComposerMetrics.Radius.ground
         shadowContainer.layer.cornerCurve = .continuous
         shadowContainer.clipsToBounds = false
         addSubview(shadowContainer)
@@ -114,17 +115,17 @@ class ComposerView: ComposerSectionView {
             addSubview(effectView)
             glassEffectView = effectView
         } else {
-            // A solid sheet kept the words readable but turned the card into a
-            // white (or black) plate over the page; a blurred material keeps
-            // them readable and still lets the sheet behind it through, which
-            // is what the glass does on the newer system.
-            let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-            effectView.isUserInteractionEnabled = false
-            effectView.layer.cornerRadius = shadowContainer.layer.cornerRadius
-            effectView.layer.cornerCurve = .continuous
-            effectView.clipsToBounds = true
-            addSubview(effectView)
-            glassEffectView = effectView
+            let config = LiquidGlassPreset.surface(shadowOpacity: 0.16)
+            let liquidGlass = LiquidGlassView(
+                style: .custom(config),
+                shape: .roundedRect(cornerRadius: shadowContainer.layer.cornerRadius, continuous: true),
+                isInteractive: false
+            )
+            liquidGlass.isUserInteractionEnabled = false
+            liquidGlass.captureScale = 1.0
+            LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.16) }
+            addSubview(liquidGlass)
+            liquidGlassView = liquidGlass
         }
 
         applyShadowStyle()
@@ -580,13 +581,28 @@ class ComposerView: ComposerSectionView {
         dropColorView.backgroundColor = tintColor.withAlphaComponent(0.05)
     }
 
-    /// The ground under the composer's bands: glass on iOS 26, a white card
-    /// with a soft shadow before it.
+    /// Shares the clean backdrop view with the composer card and its floating panels/menus.
+    func setBackdropSourceView(_ sourceView: UIView?) {
+        liquidGlassView?.backdropSourceView = sourceView
+        contextPanel.backdropSourceView = sourceView
+        queuePanel.backdropSourceView = sourceView
+        todoPanel.backdropSourceView = sourceView
+        controlPanel.setBackdropSourceView(sourceView)
+        commandMenu.backdropSourceView = sourceView
+        mentionMenu.backdropSourceView = sourceView
+    }
+
+    /// The ground under the composer's bands: glass on iOS 26 and Liquid Glass
+    /// before it, or a white card with a soft shadow when neither is active.
     private func applyShadowStyle() {
         if let glassEffectView {
             shadowContainer.backgroundColor = .clear
             shadowContainer.layer.shadowOpacity = 0
             glassEffectView.isHidden = false
+        } else if let liquidGlassView {
+            shadowContainer.backgroundColor = .clear
+            shadowContainer.layer.shadowOpacity = 0
+            liquidGlassView.isHidden = false
         } else {
             shadowContainer.backgroundColor = handlerColor
             shadowContainer.layer.shadowColor = UIColor.black.cgColor
@@ -600,6 +616,9 @@ class ComposerView: ComposerSectionView {
         if let glassEffectView {
             shadowContainer.layer.shadowPath = nil
             glassEffectView.frame = shadowContainer.frame
+        } else if let liquidGlassView {
+            shadowContainer.layer.shadowPath = nil
+            liquidGlassView.frame = shadowContainer.frame
         } else {
             shadowContainer.layer.shadowPath = UIBezierPath(
                 roundedRect: CGRect(origin: .zero, size: shadowContainer.frame.size),

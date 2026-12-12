@@ -66,11 +66,37 @@ final class SidebarFilesController: UIViewController {
         }
     }
 
-    private lazy var newButton = UIButton(type: .system).then {
-        $0.setImage(UIImage(systemName: "plus"), for: .normal)
-        $0.accessibilityLabel = String(localized: "New")
-        $0.showsMenuAsPrimaryAction = true
-        $0.addAction(UIAction { [weak self] _ in self?.refreshMenu() }, for: .menuActionTriggered)
+    private lazy var newButton: UIButton = {
+        let button: UIButton
+        if #available(iOS 26, *) {
+            button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: "plus"), for: .normal)
+        } else {
+            let glassButton = LiquidGlassBarButton(
+                shape: .circle(diameter: 40),
+                image: UIImage(systemName: "plus")
+            )
+            glassButton.backdropSourceView = pendingBackdropSourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+            button = glassButton
+        }
+        button.accessibilityLabel = String(localized: "New")
+        button.showsMenuAsPrimaryAction = true
+        button.addAction(UIAction { [weak self] _ in self?.refreshMenu() }, for: .menuActionTriggered)
+        return button
+    }()
+
+    private weak var pendingBackdropSourceView: UIView?
+
+    func setBackdropSourceView(_ sourceView: UIView?) {
+        pendingBackdropSourceView = sourceView
+        guard isViewLoaded else { return }
+        searchField.backdropSourceView = sourceView
+        searchField.backdropCaptureMethod = .drawHierarchy
+        if let glassButton = newButton as? LiquidGlassBarButton {
+            glassButton.backdropSourceView = sourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+        }
     }
 
     private let tableView = FirstFillTableView(frame: .zero, style: .plain).then {
@@ -112,6 +138,8 @@ final class SidebarFilesController: UIViewController {
         view.addSubview(searchField)
         view.addSubview(newButton)
         view.addSubview(tableView)
+        searchField.backdropSourceView = pendingBackdropSourceView
+        searchField.backdropCaptureMethod = .drawHierarchy
 
         searchField.snp.makeConstraints { x in
             x.top.equalToSuperview()

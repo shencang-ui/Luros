@@ -1,7 +1,7 @@
 {
   "class": "DepictionTabView",
   "minVersion": "0.4",
-  "headerImage": "https://raw.githubusercontent.com/1103945342/Luros/main/Documents/screenshots.jpg",
+  "headerImage": "https://1103945342.github.io/Luros/banner.jpg",
   "tabs": [
     {
       "class": "DepictionStackView",
@@ -13,7 +13,7 @@
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "Luros is an on-device IDE for jailbroken iOS, with a code editor, terminal and agent for building, installing and debugging tweaks.\n\n**Status:** Early release. Every step, from toolchain setup to building, installing and checking that a tweak loads, runs on the device.\n\n- Requires iOS 16.0 or later.\n- Supports RootHide (`iphoneos-arm64e`) and rootless (`iphoneos-arm64`) jailbreaks. Choose the package for your jailbreak.\n- A background service handles privileged operations. The app itself runs without root privileges.",
+          "markdown": "Luros is an all-in-one on-device IDE for jailbroken iOS & iPadOS 16.0+ — write, compile, sign, install, debug, and ship directly on your device without a Mac or Xcode.\n\n- **iOS & Android Building:** Swift, Objective-C, C/C++ tweaks, apps (`.deb`/`.ipa`), CLI tools & preference bundles, built-in code protection, plus on-device Kotlin/Gradle Android builds & Wireless ADB.\n- **Multi-Provider AI Agent:** Copilot, Claude, Codex, DeepSeek, custom OpenAI-compatible endpoints, git checkpoints, memory, skills & multi-agent delegation.\n- **Plugins & Desktop Pet:** Full-stack JavaScript plugins with native UIKit access, full-screen panels, and a floating Desktop Pet HUD.\n- **Complete Workspace:** Built-in code editor, terminal, file browser, Git & GitHub workflow, bundled installer, and in-app updates.\n\n**Requirements**\n- Requires iOS or iPadOS 16.0 or later (A12+).\n- Supports RootHide (`iphoneos-arm64e`) and rootless (`iphoneos-arm64`). Choose the package for your bootstrap.\n- Privileged operations run in a background service; the app itself runs without root privileges.",
           "useSpacing": true
         },
         {
@@ -32,6 +32,12 @@
           "class": "DepictionTableTextView",
           "title": "Developer",
           "text": "Fluoxetine"
+        },
+        {
+          "class": "DepictionTableButtonView",
+          "title": "Source Code",
+          "action": "https://github.com/1103945342/Luros",
+          "openExternal": true
         }
       ]
     }

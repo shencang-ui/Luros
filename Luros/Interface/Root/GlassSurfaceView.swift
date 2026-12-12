@@ -6,16 +6,21 @@ import UIKit
 /// light across the top (owner, 2026-11-06).
 ///
 /// On iOS 26 it is `UIGlassEffect` itself. Before that there is no glass to
-/// ask for, so it is drawn here in full by `GlassRenderer`: a Metal layer over
-/// a `CABackdropLayer`, the private layer UIKit's own materials read, which
-/// gives the page behind it live without a snapshot each frame. A surface with
-/// no corner stays `systemChromeMaterial`, the panel edge it always was.
+/// ask for, so it is drawn here in full by `LiquidGlassView`: a Metal shader
+/// pipeline over a shared backdrop pyramid. A surface with no corner stays
+/// `systemChromeMaterial`, the panel edge it always was.
 final class GlassSurfaceView: UIView {
-    private let glassHost = GlassHost()
+    private var liquidGlassView: LiquidGlassView?
     private var effectView: UIVisualEffectView?
     private let opaqueFallback = UIView()
     private let radius: CGFloat
     private var observers: [NSObjectProtocol] = []
+
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
 
     /// `material` is the blur a corner-less surface falls back to before iOS
     /// 26, where there is no glass: the panels want the chrome one, a drawer
@@ -23,6 +28,7 @@ final class GlassSurfaceView: UIView {
     init(cornerRadius: CGFloat = 0, material: UIBlurEffect.Style = .systemChromeMaterial) {
         radius = cornerRadius
         super.init(frame: .zero)
+        clipsToBounds = false
 
         opaqueFallback.isUserInteractionEnabled = false
         opaqueFallback.layer.cornerRadius = cornerRadius
@@ -42,15 +48,18 @@ final class GlassSurfaceView: UIView {
             effect.snp.makeConstraints { $0.edges.equalToSuperview() }
             effectView = effect
         } else if cornerRadius > 0 {
-            glassHost.isUserInteractionEnabled = false
-            glassHost.radius = cornerRadius
-            glassHost.isHidden = true
-            addSubview(glassHost)
-            glassHost.snp.makeConstraints { $0.edges.equalToSuperview() }
-            GlassRenderer.shared.prepare { [weak self] in
-                self?.applyAccessibilityAppearance()
-                self?.glassHost.setNeedsLayout()
-            }
+            let config = LiquidGlassPreset.surface(shadowOpacity: 0)
+            let liquidGlass = LiquidGlassView(
+                style: .custom(config),
+                shape: .roundedRect(cornerRadius: cornerRadius, continuous: true),
+                isInteractive: false
+            )
+            liquidGlass.isUserInteractionEnabled = false
+            liquidGlass.captureScale = 1.0
+            LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0) }
+            addSubview(liquidGlass)
+            liquidGlass.snp.makeConstraints { $0.edges.equalToSuperview() }
+            liquidGlassView = liquidGlass
         } else {
             let effect = UIVisualEffectView()
             effect.effect = UIBlurEffect(style: material)
@@ -104,163 +113,9 @@ final class GlassSurfaceView: UIView {
 
         effectView?.isHidden = reduceTransparency
         if radius > 0, effectView == nil {
-            glassHost.isHidden = reduceTransparency || !GlassRenderer.shared.isReady
-            glassHost.syncDisplayLink()
+            liquidGlassView?.isHidden = reduceTransparency
         }
     }
-}
-
-/// A view holding the backdrop and the Metal layer that reads it: the two are
-/// kept as sublayers of the same view, so the backdrop sits right behind the
-/// Metal sheet and Metal samples what it draws.
-private final class GlassHost: UIView {
-    @objc dynamic var radius: CGFloat = 0
-    private var backdropLayer: CALayer?
-    private let metalHost = MetalHost()
-    private let renderCache = GlassRenderer.SurfaceCache()
-    private var link: CADisplayLink?
-    private var observers: [NSObjectProtocol] = []
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        if let cls = NSClassFromString("CABackdropLayer") as? CALayer.Type {
-            let backdrop = cls.init()
-            backdrop.setValue("default", forKey: "groupName")
-            layer.insertSublayer(backdrop, at: 0)
-            backdropLayer = backdrop
-        }
-        metalHost.isUserInteractionEnabled = false
-        addSubview(metalHost)
-        metalHost.snp.makeConstraints { $0.edges.equalToSuperview() }
-
-        observers = [
-            NotificationCenter.default.addObserver(
-                forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
-                object: nil,
-                queue: .main,
-            ) { [weak self] _ in
-                self?.syncDisplayLink()
-                self?.drawOnce()
-            },
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.didEnterBackgroundNotification,
-                object: nil,
-                queue: .main,
-            ) { [weak self] _ in
-                self?.stopDisplayLink()
-            },
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.didBecomeActiveNotification,
-                object: nil,
-                queue: .main,
-            ) { [weak self] _ in
-                self?.syncDisplayLink()
-            },
-        ]
-    }
-
-    deinit {
-        link?.invalidate()
-        for observer in observers {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError()
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        syncDisplayLink()
-        setNeedsLayout()
-    }
-
-    @objc dynamic func syncDisplayLink() {
-        let shouldPoll = window != nil
-            && !isHidden
-            && !UIAccessibility.isReduceTransparencyEnabled
-            && !UIAccessibility.isReduceMotionEnabled
-            && UIApplication.shared.applicationState != .background
-        if !shouldPoll {
-            stopDisplayLink()
-            return
-        }
-        if link == nil {
-            let link = CADisplayLink(target: self, selector: #selector(tick))
-            link.preferredFramesPerSecond = 30
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
-    }
-
-    @objc private dynamic func stopDisplayLink() {
-        link?.invalidate()
-        link = nil
-    }
-
-    @objc private dynamic var effectivelyVisible: Bool {
-        guard window != nil, bounds.width > 0, bounds.height > 0 else { return false }
-        var current: UIView? = self
-        while let view = current {
-            if view.isHidden || view.alpha <= 0.01 { return false }
-            current = view.superview
-        }
-        return true
-    }
-
-    @objc private dynamic func tick() {
-        drawOnce()
-    }
-
-    @objc private dynamic func drawOnce() {
-        guard effectivelyVisible,
-              !UIAccessibility.isReduceTransparencyEnabled,
-              let metal = metalHost.layer as? CAMetalLayer,
-              GlassRenderer.shared.isReady,
-              let backdrop = backdropLayer,
-              let window
-        else { return }
-        let scale = window.traitCollection.displayScale
-        GlassRenderer.shared.draw(
-            GlassRenderer.Request(
-                bounds: bounds,
-                radius: radius,
-                backdrop: backdrop,
-                scale: scale,
-                dark: traitCollection.userInterfaceStyle == .dark
-            ),
-            into: metal,
-            cache: renderCache
-        )
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        backdropLayer?.frame = bounds
-        guard let metal = metalHost.layer as? CAMetalLayer,
-              let window
-        else { return }
-        let scale = window.traitCollection.displayScale
-        metal.device = GlassRenderer.shared.device
-        metal.isOpaque = false
-        metal.contentsScale = scale
-        metal.drawableSize = CGSize(
-            width: max(1, bounds.width * scale),
-            height: max(1, bounds.height * scale)
-        )
-        drawOnce()
-    }
-
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        setNeedsLayout()
-    }
-}
-
-private final class MetalHost: UIView {
-    override class var layerClass: AnyClass { CAMetalLayer.self }
 }
 
 class SidebarGlassCell: UITableViewCell {

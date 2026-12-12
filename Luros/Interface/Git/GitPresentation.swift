@@ -22,18 +22,47 @@ extension UIConfigurationTextAttributesTransformer {
 
 // MARK: - Glass
 
-/// The platform's own material: Liquid Glass where the system has it, a
-/// thick material before that. The sheets and the controls in them sit on it.
-final class GitGlassBackground: UIVisualEffectView {
+/// The platform's own material: Liquid Glass where the system has it, and
+/// `.clear` Metal Liquid Glass on iOS 16–25. The sheets and the controls in
+/// them sit on it.
+final class GitGlassBackground: UIView {
+    private var effectView: UIVisualEffectView?
+    private var liquidGlassView: LiquidGlassView?
     private var observer: NSObjectProtocol?
 
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
+
     init(cornerRadius: CGFloat? = nil) {
-        super.init(effect: nil)
+        super.init(frame: .zero)
         isUserInteractionEnabled = false
-        if let cornerRadius {
-            layer.cornerRadius = cornerRadius
-            layer.cornerCurve = .continuous
-            clipsToBounds = true
+        clipsToBounds = false
+        if #available(iOS 26.0, *) {
+            let effect = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            effect.isUserInteractionEnabled = false
+            if let cornerRadius {
+                effect.layer.cornerRadius = cornerRadius
+                effect.layer.cornerCurve = .continuous
+                effect.clipsToBounds = true
+            }
+            addSubview(effect)
+            effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            effectView = effect
+        } else {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.sheet()),
+                shape: .roundedRect(cornerRadius: cornerRadius ?? 28, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.sheet() }
+            addSubview(glass)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidGlassView = glass
         }
         observer = NotificationCenter.default.addObserver(
             forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
@@ -49,16 +78,36 @@ final class GitGlassBackground: UIVisualEffectView {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    @objc private dynamic func applySurfaceAppearance() {
-        if UIAccessibility.isReduceTransparencyEnabled {
-            effect = nil
-            backgroundColor = .systemBackground
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, let liquidGlassView else { return }
+        if let explicit = backdropSourceView {
+            liquidGlassView.backdropSourceView = explicit
         } else {
-            backgroundColor = .clear
-            if #available(iOS 26.0, *) {
-                effect = UIGlassEffect(style: .regular)
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController {
+                    liquidGlassView.backdropSourceView = vc.presentingViewController?.view
+                        ?? vc.navigationController?.presentingViewController?.view
+                    break
+                }
+                responder = current.next
+            }
+        }
+        liquidGlassView.setNeedsBackdropUpdate()
+    }
+
+    @objc private dynamic func applySurfaceAppearance() {
+        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
+        if let effectView {
+            if reduceTransparency {
+                effectView.effect = nil
+                effectView.backgroundColor = .systemBackground
             } else {
-                effect = UIBlurEffect(style: .systemThickMaterial)
+                effectView.backgroundColor = .clear
+                if #available(iOS 26.0, *) {
+                    effectView.effect = UIGlassEffect(style: .regular)
+                }
             }
         }
     }
@@ -80,25 +129,52 @@ enum GitGlassButton {
     }
 
     /// A round glass button holding one glyph, for a bar's ends.
+    @MainActor
     static func icon(_ symbol: String, pointSize: CGFloat = 17, label: String) -> UIButton {
-        var configuration = configuration(prominent: false)
+        var configuration: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            configuration = .glass()
+        } else {
+            configuration = .plain()
+            configuration.background.backgroundColor = .clear
+        }
         configuration.image = GitIcon.image(symbol, pointSize: pointSize)
         configuration.cornerStyle = .capsule
         configuration.baseForegroundColor = GitTheme.onSurface
         let button = HitExpandedButton(configuration: configuration)
         button.accessibilityLabel = label
+        if #unavailable(iOS 26.0) {
+            let glass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.14)),
+                shape: .circle,
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            LiquidGlassPreset.bind(glass) { LiquidGlassPreset.control(shadowOpacity: 0.14) }
+            button.clipsToBounds = false
+            button.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        }
         button.snp.makeConstraints { make in make.size.equalTo(40) }
         return button
     }
 
     /// A control with a word in it, on the sheet's glass.
+    @MainActor
     static func make(
         title: String,
         symbol: String? = nil,
         prominent: Bool = false,
         destructive: Bool = false,
     ) -> UIButton {
-        var configuration = configuration(prominent: prominent)
+        var configuration: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            configuration = prominent ? .prominentGlass() : .glass()
+        } else {
+            configuration = .plain()
+            configuration.background.backgroundColor = .clear
+        }
         configuration.title = title
         configuration.image = symbol.flatMap { GitIcon.image($0, pointSize: 16) }
         configuration.imagePadding = 8
@@ -109,6 +185,28 @@ enum GitGlassButton {
         let button = UIButton(configuration: configuration)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.8
+        if #unavailable(iOS 26.0) {
+            @MainActor func configForButton() -> LiquidGlassConfiguration {
+                if prominent {
+                    return LiquidGlassPreset.tinted(GitTheme.primary, intensity: 0.42, shadowOpacity: 0.10)
+                } else if destructive {
+                    return LiquidGlassPreset.tinted(GitTheme.error, intensity: 0.20, shadowOpacity: 0.10)
+                } else {
+                    return LiquidGlassPreset.control(shadowOpacity: 0.10)
+                }
+            }
+            let glass = LiquidGlassView(
+                style: .custom(configForButton()),
+                shape: .roundedRect(cornerRadius: 14, continuous: true),
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            LiquidGlassPreset.bind(glass) { configForButton() }
+            button.clipsToBounds = false
+            button.insertSubview(glass, at: 0)
+            glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        }
         return button
     }
 }
@@ -297,11 +395,30 @@ class GitBottomSheetController: UIViewController {
                 $0.accessibilityTraits = .header
                 $0.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             }
-            var closeConfiguration = GitGlassButton.configuration(prominent: false)
+            var closeConfiguration: UIButton.Configuration
+            if #available(iOS 26.0, *) {
+                closeConfiguration = .glass()
+            } else {
+                closeConfiguration = .plain()
+                closeConfiguration.background.backgroundColor = .clear
+            }
             closeConfiguration.image = GitIcon.image(GitIcon.Name.close, pointSize: 14)
             closeConfiguration.cornerStyle = .capsule
             let close = UIButton(configuration: closeConfiguration)
             close.accessibilityLabel = String(localized: "Close")
+            if #unavailable(iOS 26.0) {
+                let glass = LiquidGlassView(
+                    style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.12)),
+                    shape: .circle,
+                    isInteractive: false
+                )
+                glass.isUserInteractionEnabled = false
+                glass.captureScale = 1.0
+                LiquidGlassPreset.bind(glass) { LiquidGlassPreset.control(shadowOpacity: 0.12) }
+                close.clipsToBounds = false
+                close.insertSubview(glass, at: 0)
+                glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            }
             close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
             header.addArrangedSubview(label)
             header.addArrangedSubview(close)
@@ -465,7 +582,7 @@ final class GitTextField: UIView, UITextFieldDelegate {
 
 /// A word and a switch, the pair every sheet here uses for an option.
 final class GitSwitchRow: UIView {
-    let toggle = UISwitch()
+    let toggle = LurosSwitch.make()
 
     init(title: String, isOn: Bool = false) {
         super.init(frame: .zero)

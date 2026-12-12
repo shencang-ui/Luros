@@ -5,22 +5,50 @@ import UIKit
 /// comes from two places and only one of them is a skill.
 final class ComposerCommandMenu: UIView {
     private let tableView = UITableView(frame: .zero, style: .plain)
+    private var glassEffectView: UIVisualEffectView?
+    private var liquidGlassView: LiquidGlassView?
+    private let contentHost: UIView
     private(set) var commands: [ComposerCommand] = []
 
     /// Chosen by tap: the row's own name.
     var onPick: ((ComposerCommand) -> Void)?
 
+    weak var backdropSourceView: UIView? {
+        didSet {
+            liquidGlassView?.backdropSourceView = backdropSourceView
+        }
+    }
+
     private let rowHeight: CGFloat = 44
 
     override init(frame: CGRect) {
+        if #available(iOS 26, *) {
+            let effect = UIVisualEffectView(effect: UIGlassEffect())
+            effect.layer.cornerRadius = ComposerMetrics.Radius.lg
+            effect.layer.cornerCurve = .continuous
+            effect.clipsToBounds = true
+            glassEffectView = effect
+            contentHost = effect.contentView
+        } else {
+            let liquidGlass = LiquidGlassView(
+                style: .custom(LiquidGlassPreset.surface(shadowOpacity: 0.16)),
+                shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.lg, continuous: true),
+                isInteractive: false
+            )
+            liquidGlass.captureScale = 1.0
+            LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.16) }
+            liquidGlassView = liquidGlass
+            contentHost = liquidGlass.contentView
+        }
         super.init(frame: frame)
 
-        backgroundColor = .secondarySystemGroupedBackground
-        layer.cornerRadius = ComposerMetrics.Radius.lg
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 1 / UIScreen.main.scale
-        layer.borderColor = UIColor.separator.cgColor
-        clipsToBounds = true
+        backgroundColor = .clear
+        clipsToBounds = false
+        if let glassEffectView {
+            addSubview(glassEffectView)
+        } else if let liquidGlassView {
+            addSubview(liquidGlassView)
+        }
 
         tableView.dataSource = self
         tableView.delegate = self
@@ -31,7 +59,7 @@ final class ComposerCommandMenu: UIView {
         tableView.rowHeight = rowHeight
         tableView.register(CommandCell.self, forCellReuseIdentifier: "command")
         tableView.keyboardDismissMode = .none
-        addSubview(tableView)
+        contentHost.addSubview(tableView)
     }
 
     @available(*, unavailable)
@@ -58,7 +86,9 @@ final class ComposerCommandMenu: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        tableView.frame = bounds.insetBy(dx: 0, dy: ComposerMetrics.Spacing.xs)
+        glassEffectView?.frame = bounds
+        liquidGlassView?.frame = bounds
+        tableView.frame = contentHost.bounds.insetBy(dx: 0, dy: ComposerMetrics.Spacing.xs)
     }
 }
 

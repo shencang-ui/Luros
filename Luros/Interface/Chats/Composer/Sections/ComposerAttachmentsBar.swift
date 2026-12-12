@@ -107,9 +107,7 @@ private final class AttachmentCell: UICollectionViewCell {
         } else {
             configuration = .plain()
             configuration.baseForegroundColor = .white
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
-            blur.isUserInteractionEnabled = false
-            configuration.background.customView = blur
+            configuration.background.backgroundColor = .clear
         }
         configuration.image = UIImage(
             systemName: "xmark",
@@ -118,6 +116,27 @@ private final class AttachmentCell: UICollectionViewCell {
         configuration.cornerStyle = .capsule
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
         deleteButton.configuration = configuration
+        if #unavailable(iOS 26) {
+            @MainActor func badgeConfig() -> LiquidGlassConfiguration {
+                var c = LiquidGlassPreset.control(shadowOpacity: 0.14)
+                c.shadowRadius = 6.0
+                c.shadowOffset = CGSize(width: 0, height: 2)
+                return c
+            }
+            let glass = LiquidGlassView(
+                style: .custom(badgeConfig()),
+                shape: .circle,
+                isInteractive: false
+            )
+            glass.isUserInteractionEnabled = false
+            glass.captureScale = 1.0
+            glass.backdropSourceView = imageView
+            LiquidGlassPreset.bind(glass) { badgeConfig() }
+            deleteButton.clipsToBounds = false
+            deleteButton.insertSubview(glass, at: 0)
+            glass.frame = deleteButton.bounds
+            glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        }
         deleteButton.accessibilityLabel = String(localized: "Remove Attachment")
         deleteButton.addAction(UIAction { [weak self] _ in self?.remove?() }, for: .touchUpInside)
         isAccessibilityElement = true

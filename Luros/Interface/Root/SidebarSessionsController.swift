@@ -63,10 +63,22 @@ final class SidebarSessionsController: UIViewController {
         }
     }
 
-    private lazy var newChatButton = UIButton(type: .system).then {
-        $0.setImage(UIImage(systemName: "square.and.pencil"), for: .normal)
-        $0.accessibilityLabel = String(localized: "New Chat")
-        $0.addAction(
+    private lazy var newChatButton: UIButton = {
+        let button: UIButton
+        if #available(iOS 26, *) {
+            button = UIButton(type: .system)
+            button.setImage(UIImage(systemName: "square.and.pencil"), for: .normal)
+        } else {
+            let glassButton = LiquidGlassBarButton(
+                shape: .circle(diameter: 40),
+                image: UIImage(systemName: "square.and.pencil")
+            )
+            glassButton.backdropSourceView = pendingBackdropSourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+            button = glassButton
+        }
+        button.accessibilityLabel = String(localized: "New Chat")
+        button.addAction(
             UIAction { [weak self] _ in
                 guard let self else { return }
                 // The sidebar makes the conversation, so it is the one that
@@ -75,6 +87,20 @@ final class SidebarSessionsController: UIViewController {
             },
             for: .touchUpInside,
         )
+        return button
+    }()
+
+    private weak var pendingBackdropSourceView: UIView?
+
+    func setBackdropSourceView(_ sourceView: UIView?) {
+        pendingBackdropSourceView = sourceView
+        guard isViewLoaded else { return }
+        searchField.backdropSourceView = sourceView
+        searchField.backdropCaptureMethod = .drawHierarchy
+        if let glassButton = newChatButton as? LiquidGlassBarButton {
+            glassButton.backdropSourceView = sourceView
+            glassButton.backdropCaptureMethod = .drawHierarchy
+        }
     }
 
     /// The sidebar this page belongs to, for the one thing a page cannot do
@@ -134,6 +160,8 @@ final class SidebarSessionsController: UIViewController {
         view.addSubview(searchField)
         view.addSubview(newChatButton)
         view.addSubview(tableView)
+        searchField.backdropSourceView = pendingBackdropSourceView
+        searchField.backdropCaptureMethod = .drawHierarchy
 
         searchField.snp.makeConstraints { x in
             x.top.equalToSuperview()

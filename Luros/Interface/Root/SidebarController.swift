@@ -79,26 +79,45 @@ final class SidebarController: UIViewController {
     /// its list and would otherwise forget what the reader left on.
     private var selectedID: UUID?
 
-    private lazy var tabs: UISegmentedControl = {
-        let control = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) })
-        control.selectedSegmentIndex = Page.sessions.rawValue
-        // The picked page is a pane of the drawer's glass, not a white pill
-        // laid on it: a faint tint of the text's own colour, so the wallpaper
-        // behind the sidebar reads through the selection as well.
-        control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
-        control.addAction(
-            UIAction { [weak self, weak control] _ in
-                guard let self, let control else { return }
-                page = Page(rawValue: control.selectedSegmentIndex) ?? .sessions
-            },
-            for: .valueChanged,
-        )
-        return control
+    private var nativeTabs: UISegmentedControl?
+    private var glassTabs: LiquidGlassSegmentedControl?
+
+    private lazy var tabs: UIView = {
+        if #available(iOS 26, *) {
+            let control = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) })
+            control.selectedSegmentIndex = Page.sessions.rawValue
+            // The picked page is a pane of the drawer's glass, not a white pill
+            // laid on it: a faint tint of the text's own colour, so the wallpaper
+            // behind the sidebar reads through the selection as well.
+            control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
+            control.addAction(
+                UIAction { [weak self, weak control] _ in
+                    guard let self, let control else { return }
+                    page = Page(rawValue: control.selectedSegmentIndex) ?? .sessions
+                },
+                for: .valueChanged,
+            )
+            nativeTabs = control
+            return control
+        }
+        let segmented = LiquidGlassSegmentedControl(titles: Page.allCases.map { String(localized: $0.title) })
+        segmented.backdropSourceView = backdropStage
+        segmented.backdropCaptureMethod = .drawHierarchy
+        segmented.select(Page.sessions.rawValue, animated: false)
+        segmented.onSelect = { [weak self] index in
+            self?.page = Page(rawValue: index) ?? .sessions
+        }
+        glassTabs = segmented
+        return segmented
     }()
 
     /// Where a page is put; the other two stay loaded behind it, keeping
     /// their scroll position and what is expanded.
     private let content = UIView()
+    /// Hosts both the chat paper/picture and the sidebar's blurred glass layer so
+    /// sidebar buttons, tabs, search fields, and footer cards refract the blurred
+    /// sidebar surface instead of the raw unblurred wallpaper.
+    private let backdropStage = UIView()
     /// The paper or picture the conversation is written on, drawn here too:
     /// the drawer comes out from under the page, so what is behind this
     /// column is the empty ground the page left, not the page's own sheet.
@@ -126,9 +145,15 @@ final class SidebarController: UIViewController {
         // The sidebar is a material, not a panel: the sheet behind it stays
         // legible through the glass, as the system's own sidebars do.
         view.backgroundColor = .clear
-        background.frame = view.bounds
+        backdropStage.backgroundColor = .panelBackground
+        backdropStage.isUserInteractionEnabled = false
+        backdropStage.frame = view.bounds
+        backdropStage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(backdropStage)
+
+        background.frame = backdropStage.bounds
         background.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(background)
+        backdropStage.addSubview(background)
         reloadBackground()
         NotificationCenter.default.addObserver(
             self,
@@ -137,8 +162,16 @@ final class SidebarController: UIViewController {
             object: nil,
         )
         let glass = GlassSurfaceView(material: .systemThinMaterial)
-        view.addSubview(glass)
+        backdropStage.addSubview(glass)
         glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
+
+        pluginsRow.backdropSourceView = backdropStage
+        pluginsRow.backdropCaptureMethod = .drawHierarchy
+        settingsRow.backdropSourceView = backdropStage
+        settingsRow.backdropCaptureMethod = .drawHierarchy
+        sessions.setBackdropSourceView(backdropStage)
+        filesPage.setBackdropSourceView(backdropStage)
+        workspacesPage.setBackdropSourceView(backdropStage)
 
         addChild(workspacesPage)
         addChild(sessions)
@@ -223,15 +256,41 @@ final class SidebarController: UIViewController {
         navigationController?.view.backgroundColor = .clear
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        invalidateBackdrop()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            invalidateBackdrop()
+            if #unavailable(iOS 26) {
+                LiquidGlassBackdropCache.shared.scheduleAppearanceRefresh()
+            }
+        }
+    }
+
+    func invalidateBackdrop() {
+        if #available(iOS 26, *) { return }
+        LiquidGlass.invalidateBackdrop(for: backdropStage)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            LiquidGlass.invalidateBackdrop(for: self.backdropStage)
+        }
+    }
+
     /// Shows the page. A file list and a conversation list both go stale
     /// behind the reader's back, so the one arriving reads its source again.
     @objc private func reloadBackground() {
         background.opacity = ChatBackground.opacity
         background.background = ChatBackground.current
+        invalidateBackdrop()
     }
 
     private func applyPage() {
-        tabs.selectedSegmentIndex = page.rawValue
+        nativeTabs?.selectedSegmentIndex = page.rawValue
+        glassTabs?.select(page.rawValue, animated: true)
         let shown: UIViewController = switch page {
         case .workspaces: workspacesPage
         case .sessions: sessions
