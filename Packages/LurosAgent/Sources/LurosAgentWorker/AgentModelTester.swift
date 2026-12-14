@@ -65,6 +65,7 @@ enum AgentModelTester {
         let resolved = try await ProviderResolver.resolve(
             configuration,
             credentials: credentials,
+            modelParameters: request.modelParameters,
             dataRoot: dataRoot,
         ) { diagnostic in
             // The resolver emits this only after the saved credential read.
@@ -80,8 +81,8 @@ enum AgentModelTester {
         report.beginRequest()
         let stream = try await KWWKAI.stream(
             model: resolved.model,
-            context: context(),
-            options: options(auth: auth, cancellation: cancellation),
+            context: context(for: resolved.model),
+            options: options(for: resolved.model, auth: auth, cancellation: cancellation),
         )
         for await event in stream {
             try Task.checkCancellation()
@@ -103,6 +104,18 @@ enum AgentModelTester {
         Context(systemPrompt: nil, messages: [.user(UserMessage(text: "Hi"))], tools: nil)
     }
 
+    static func context(for model: Model) -> Context {
+        if model.api == "chatgpt-codex" || model.api == "openai-codex-responses" {
+            // Codex /backend-api/codex/responses rejects requests with missing/empty instructions.
+            return Context(
+                systemPrompt: "You are a helpful assistant.",
+                messages: [.user(UserMessage(text: "Hi"))],
+                tools: nil,
+            )
+        }
+        return context()
+    }
+
     static func options(auth: ResolvedProviderAuth?, cancellation: CancellationHandle) -> StreamOptions {
         StreamOptions(
             maxTokens: 2048,
@@ -115,6 +128,23 @@ enum AgentModelTester {
             toolChoice: ToolChoice.none,
             verbose: false,
         )
+    }
+
+    static func options(
+        for model: Model,
+        auth: ResolvedProviderAuth?,
+        cancellation: CancellationHandle,
+    ) -> StreamOptions {
+        var opts = options(auth: auth, cancellation: cancellation)
+        if (model.api == "chatgpt-codex" || model.api == "openai-codex-responses"), model.reasoning {
+            // Avoid sending `reasoning: {effort: "none"}` on Codex models that forbid `off`/`none`.
+            let offEntry = model.thinkingLevelMap?["off"]
+            let offDisallowed = (offEntry != nil && offEntry! == nil) || model.thinkingLevelMap == nil
+            if offDisallowed {
+                opts.reasoning = .low
+            }
+        }
+        return opts
     }
 
     /// `start` can be emitted locally, before a connection. Text-start is not
@@ -186,7 +216,10 @@ enum AgentModelTester {
             {
                 reason = "This account does not have access to the selected model."
             } else {
-                reason = "The model provider rejected the request."
+                let detail = sanitizedSummary(failure.message)
+                reason = detail.isEmpty
+                    ? "The model provider rejected the request."
+                    : "The model provider rejected the request (\(detail))."
             }
         case .serviceUnavailable: reason = "The model provider is unavailable."
         case .timeout: reason = "The model request timed out."

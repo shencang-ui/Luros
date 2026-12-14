@@ -343,10 +343,12 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
 
     private var metalLayer: CAMetalLayer?
     private var fallbackBlurView: UIVisualEffectView?
+    private var fallbackTintView: UIView?
     private var nativeGlassView: UIVisualEffectView?
     private var reducedTransparencyView: UIView?
 
     private let contentMaskLayer = CAShapeLayer()
+    private let fallbackBlurMaskLayer = CAShapeLayer()
     private let reducedTransparencyMaskLayer = CAShapeLayer()
     private var isMotionSubscribed = false
     private var needsRender = true
@@ -360,7 +362,9 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
 
     var glassLayerForExclusion: CALayer { layer }
     var glassHostView: UIView { self }
-    var isEffectivelyVisible: Bool { LiquidGlassHelpers.isEffectivelyVisible(self) }
+    var isEffectivelyVisible: Bool {
+        !shouldUseClassicFallback && LiquidGlassHelpers.isEffectivelyVisible(self)
+    }
     var requiresContinuousTick: Bool {
         switch updateMode {
         case .continuous, .throttled:
@@ -422,10 +426,7 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
             layer.addSublayer(mLayer)
             self.metalLayer = mLayer
         } else {
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-            blur.isUserInteractionEnabled = false
-            addSubview(blur)
-            self.fallbackBlurView = blur
+            ensureFallbackBlurView()
         }
 
         contentView.backgroundColor = .clear
@@ -445,9 +446,31 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
             name: UIAccessibility.reduceMotionStatusDidChangeNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(accessibilitySettingsDidChange),
+            name: LiquidGlassAppearance.changed,
+            object: nil
+        )
 
         configureNativeGlassIfNeeded()
         updateAccessibilityState()
+    }
+
+    private func ensureFallbackBlurView() {
+        guard fallbackBlurView == nil else { return }
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+        blur.isUserInteractionEnabled = false
+        blur.layer.mask = fallbackBlurMaskLayer
+        let tint = UIView()
+        tint.isUserInteractionEnabled = false
+        tint.isHidden = true
+        blur.contentView.addSubview(tint)
+        tint.frame = blur.contentView.bounds
+        tint.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        insertSubview(blur, belowSubview: contentView)
+        fallbackBlurView = blur
+        fallbackTintView = tint
     }
 
     /// Feeds an external GPU `MTLTexture` (video/camera/Metal output) directly into this glass's backdrop.
@@ -478,6 +501,10 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
 
     private var shouldReduceMotion: Bool {
         configuration.respectsAccessibilitySettings && UIAccessibility.isReduceMotionEnabled
+    }
+
+    private var shouldUseClassicFallback: Bool {
+        (nativeGlassView == nil || nativeGlassView?.isHidden == true) && !LiquidGlassAppearance.isEnabled
     }
 
     private func configureNativeGlassIfNeeded() {
@@ -521,11 +548,34 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
             reducedTransparencyView?.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
             metalLayer?.isHidden = true
             fallbackBlurView?.isHidden = true
+            layer.shadowOpacity = 0
+        } else if shouldUseClassicFallback {
+            ensureFallbackBlurView()
+            reducedTransparencyView?.isHidden = true
+            metalLayer?.isHidden = true
+            fallbackBlurView?.isHidden = false
+            if let tint = configuration.tintColor, configuration.tintOpacity > 0.01 {
+                fallbackTintView?.backgroundColor = tint.resolvedColor(with: traitCollection)
+                    .withAlphaComponent(min(0.88, configuration.tintOpacity))
+                fallbackTintView?.isHidden = false
+            } else {
+                fallbackTintView?.isHidden = true
+            }
+            if configuration.shadowOpacity > 0.001 {
+                layer.shadowColor = UIColor.black.cgColor
+                layer.shadowOpacity = Float(configuration.shadowOpacity * 0.75)
+                layer.shadowRadius = configuration.shadowRadius
+                layer.shadowOffset = configuration.shadowOffset
+            } else {
+                layer.shadowOpacity = 0
+            }
+            setNeedsLayout()
         } else {
             reducedTransparencyView?.isHidden = true
+            layer.shadowOpacity = 0
             if nativeGlassView == nil || nativeGlassView?.isHidden == true {
                 metalLayer?.isHidden = false
-                fallbackBlurView?.isHidden = false
+                fallbackBlurView?.isHidden = (metalLayer != nil)
             }
         }
     }
@@ -601,11 +651,11 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
 
         if let fallbackBlurView {
             fallbackBlurView.frame = bounds
-            fallbackBlurView.layer.mask = {
-                let m = CAShapeLayer()
-                m.path = LiquidGlassHelpers.makeMaskPath(bounds: bounds, shape: shape)
-                return m
-            }()
+            fallbackBlurMaskLayer.frame = bounds
+            fallbackBlurMaskLayer.path = LiquidGlassHelpers.makeMaskPath(bounds: bounds, shape: shape)
+            if fallbackBlurView.layer.mask !== fallbackBlurMaskLayer {
+                fallbackBlurView.layer.mask = fallbackBlurMaskLayer
+            }
         }
 
         if let nativeGlassView {
@@ -738,6 +788,7 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
             configuration.motionResponsiveLight &&
             !shouldReduceMotion &&
             !shouldUseReducedTransparency &&
+            !shouldUseClassicFallback &&
             LiquidGlassEngine.shared != nil
         if shouldSubscribe && !isMotionSubscribed {
             LiquidGlassMotionLight.shared.acquire()
@@ -755,7 +806,7 @@ open class LiquidGlassView: UIView, LiquidGlassRenderable {
         commandBufferProvider: () -> MTLCommandBuffer?,
         excludedLayersFor: (UIView) -> [CALayer]
     ) -> Bool {
-        if shouldUseReducedTransparency || (nativeGlassView != nil && nativeGlassView?.isHidden == false) {
+        if shouldUseReducedTransparency || shouldUseClassicFallback || (nativeGlassView != nil && nativeGlassView?.isHidden == false) {
             return false
         }
         guard let engine = LiquidGlassEngine.shared,

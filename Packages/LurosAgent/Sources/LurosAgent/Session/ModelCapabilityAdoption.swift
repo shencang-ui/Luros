@@ -19,7 +19,7 @@ extension ModelCatalogIndex.Entry {
         if contextWindow > 0 {
             adopted.contextWindow = contextWindow
         }
-        if maxTokens > 0 {
+        if model.api != "chatgpt-codex", maxTokens > 0 {
             adopted.maxTokens = maxTokens
         }
         var input: [InputModality] = [.text]
@@ -30,6 +30,19 @@ extension ModelCatalogIndex.Entry {
         adopted.reasoning = reasoning
         if let thinkingLevelMap, !thinkingLevelMap.isEmpty {
             adopted.thinkingLevelMap = thinkingLevelMap
+        } else if fromSnapshot, reasoning, !efforts.isEmpty {
+            let normalized = Set(efforts.map { $0.lowercased() })
+            if !normalized.contains("none"), !normalized.contains("off") {
+                var synthesized: [String: String?] = ["off": nil]
+                for effort in efforts {
+                    let key = effort.lowercased()
+                    synthesized[key] = key
+                }
+                if !normalized.contains("minimal"), normalized.contains("low") {
+                    synthesized["minimal"] = "low"
+                }
+                adopted.thinkingLevelMap = synthesized
+            }
         }
         return adopted
     }
@@ -109,6 +122,28 @@ public enum ModelResolver {
         }
         if let reasoning = parameters?.reasoning {
             resolved.reasoning = reasoning
+        }
+        if let wireAPI = parameters?.wireAPI, !wireAPI.isEmpty {
+            resolved.api = wireAPI
+        }
+        if let efforts = parameters?.reasoningEfforts, !efforts.isEmpty {
+            if parameters?.reasoning == nil {
+                resolved.reasoning = efforts != [.off]
+            }
+            if resolved.api == "chatgpt-codex" {
+                let allowed = Set(efforts.map(\.rawValue))
+                var map: [String: String?] = [:]
+                for level in AgentReasoningEffort.allCases {
+                    map[level.rawValue] = allowed.contains(level.rawValue) ? level.rawValue : nil
+                }
+                resolved.thinkingLevelMap = map
+            }
+        }
+        if let tiers = parameters?.serviceTiers {
+            let mapped = tiers.compactMap { ServiceTier(rawValue: $0.rawValue) }
+            var compat = resolved.compat ?? ModelCompat()
+            compat.serviceTiers = mapped
+            resolved.compat = compat
         }
         return resolved
     }

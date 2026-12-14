@@ -21,55 +21,70 @@ final class GitGlassTabs: UIView {
     private var glass: UIVisualEffectView?
     private var control: UISegmentedControl?
     private var liquidSegmented: LiquidGlassSegmentedControl?
-    private var observer: NSObjectProtocol?
+    private var selectedIndex: Int = UISegmentedControl.noSegment
+    private var observers: [NSObjectProtocol] = []
 
     init(titles: [String]) {
         super.init(frame: .zero)
         clipsToBounds = false
 
-        if #available(iOS 26.0, *) {
-            let effect = UIVisualEffectView()
-            effect.layer.cornerRadius = 23
-            effect.layer.cornerCurve = .continuous
-            effect.clipsToBounds = true
-            effect.contentView.backgroundColor = .clear
-            addSubview(effect)
-            effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
+        let effect = UIVisualEffectView()
+        effect.layer.cornerRadius = 23
+        effect.layer.cornerCurve = .continuous
+        effect.clipsToBounds = true
+        effect.contentView.backgroundColor = .clear
+        addSubview(effect)
+        effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
 
-            let segmented = UISegmentedControl(items: titles)
-            segmented.selectedSegmentIndex = UISegmentedControl.noSegment
-            segmented.backgroundColor = .clear
-            segmented.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
-            // No title attributes: the platform draws the titles, and scales them
-            // with the reader's text size, which a font set here would freeze.
-            effect.contentView.addSubview(segmented)
-            segmented.snp.makeConstraints { make in
-                make.edges.equalToSuperview().inset(UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7))
-            }
-            glass = effect
-            control = segmented
-        } else {
-            let segmented = LiquidGlassSegmentedControl(titles: titles)
-            segmented.onSelect = { [weak self] index in
+        let segmented = UISegmentedControl(items: titles)
+        segmented.selectedSegmentIndex = UISegmentedControl.noSegment
+        segmented.backgroundColor = .clear
+        segmented.addTarget(self, action: #selector(selectionChanged), for: .valueChanged)
+        // No title attributes: the platform draws the titles, and scales them
+        // with the reader's text size, which a font set here would freeze.
+        effect.contentView.addSubview(segmented)
+        segmented.snp.makeConstraints { make in
+            make.edges.equalToSuperview().inset(UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7))
+        }
+        glass = effect
+        control = segmented
+
+        if #unavailable(iOS 26.0) {
+            let liquid = LiquidGlassSegmentedControl(titles: titles)
+            liquid.onSelect = { [weak self] index in
+                self?.selectedIndex = index
                 self?.onSelect?(index)
             }
-            addSubview(segmented)
-            segmented.snp.makeConstraints { make in make.edges.equalToSuperview() }
-            liquidSegmented = segmented
+            addSubview(liquid)
+            liquid.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            liquidSegmented = liquid
         }
 
-        observer = NotificationCenter.default.addObserver(
-            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            self?.applySurfaceAppearance()
-        }
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                self?.applySurfaceAppearance()
+            },
+            NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applySurfaceAppearance()
+                }
+            },
+        ]
         applySurfaceAppearance()
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -78,10 +93,27 @@ final class GitGlassTabs: UIView {
     }
 
     @objc private dynamic func applySurfaceAppearance() {
-        guard let glass else { return }
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
         let pixel = Hairline.length(for: self)
+
+        if let liquidSegmented {
+            let useMetalGlass = LiquidGlassAppearance.isEnabled && !reduceTransparency
+            liquidSegmented.isHidden = !useMetalGlass
+            glass?.isHidden = useMetalGlass
+            if useMetalGlass {
+                if selectedIndex != UISegmentedControl.noSegment {
+                    liquidSegmented.select(selectedIndex, animated: false)
+                }
+                return
+            }
+            if let control, selectedIndex >= 0, selectedIndex < control.numberOfSegments,
+               control.selectedSegmentIndex != selectedIndex {
+                control.selectedSegmentIndex = selectedIndex
+            }
+        }
+
+        guard let glass else { return }
         if reduceTransparency {
             glass.effect = nil
             glass.backgroundColor = .secondarySystemGroupedBackground
@@ -93,6 +125,8 @@ final class GitGlassTabs: UIView {
             glass.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
             if #available(iOS 26.0, *) {
                 glass.effect = UIGlassEffect(style: .regular)
+            } else {
+                glass.effect = UIBlurEffect(style: .systemThickMaterial)
             }
         }
     }
@@ -102,16 +136,16 @@ final class GitGlassTabs: UIView {
 
     /// The segment that is shown, without telling the reader's handler.
     func select(_ index: Int) {
-        if let control {
-            guard index >= 0, index < control.numberOfSegments, control.selectedSegmentIndex != index else { return }
+        selectedIndex = index
+        if let control, index >= 0, index < control.numberOfSegments, control.selectedSegmentIndex != index {
             control.selectedSegmentIndex = index
-        } else {
-            liquidSegmented?.select(index, animated: true)
         }
+        liquidSegmented?.select(index, animated: true)
     }
 
     @objc private func selectionChanged() {
         guard let control else { return }
+        selectedIndex = control.selectedSegmentIndex
         onSelect?(control.selectedSegmentIndex)
     }
 }

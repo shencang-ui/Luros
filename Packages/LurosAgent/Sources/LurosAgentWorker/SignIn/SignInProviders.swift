@@ -182,7 +182,9 @@ public enum KWWKSignIn {
                 "x-interaction-type": "chat-policy",
             ]
             let (_, response) = try await URLSession.shared.data(for: request)
-            guard let response = response as? HTTPURLResponse, (200 ..< 300).contains(response.statusCode) else {
+            guard let response = response as? HTTPURLResponse,
+                  (200 ..< 300).contains(response.statusCode) || response.statusCode == 404
+            else {
                 throw LurosError(.unavailable, "The Copilot account did not allow this model to be enabled.")
             }
         }

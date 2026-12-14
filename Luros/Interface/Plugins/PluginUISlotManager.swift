@@ -419,6 +419,7 @@ final class PluginGlobalBannerView: UIView {
     private let detailLabel = UILabel()
     private let actionButton = UIButton(type: .system)
     private var liquidGlassView: LiquidGlassView?
+    private var appearanceObserver: NSObjectProtocol?
     private var currentItem: PluginBannerItem?
 
     weak var backdropSourceView: UIView? {
@@ -456,6 +457,15 @@ final class PluginGlobalBannerView: UIView {
                     return LiquidGlassPreset.tinted(tint, intensity: 0.18, shadowOpacity: 0.12)
                 }
                 return LiquidGlassPreset.control(shadowOpacity: 0.12)
+            }
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyBannerStyle()
+                }
             }
         }
 
@@ -496,6 +506,30 @@ final class PluginGlobalBannerView: UIView {
         fatalError("Use init(frame:)")
     }
 
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    private func applyBannerStyle() {
+        guard let item = currentItem else { return }
+        let tint = PluginSlotColor.resolve(item.color)
+        if let liquidGlassView, LiquidGlassAppearance.isEnabled {
+            liquidGlassView.isHidden = false
+            layer.cornerRadius = 16
+            layer.borderWidth = 0
+            backgroundColor = .clear
+            liquidGlassView.configuration = LiquidGlassPreset.tinted(tint, intensity: 0.18, shadowOpacity: 0.12)
+        } else {
+            liquidGlassView?.isHidden = true
+            layer.cornerRadius = 12
+            layer.borderWidth = 1.0 / UIScreen.main.scale
+            backgroundColor = tint.withAlphaComponent(0.14)
+            layer.borderColor = tint.withAlphaComponent(0.35).cgColor
+        }
+    }
+
     func configure(with item: PluginBannerItem?) {
         currentItem = item
         guard let item else {
@@ -504,13 +538,7 @@ final class PluginGlobalBannerView: UIView {
         }
         isHidden = false
         let tint = PluginSlotColor.resolve(item.color)
-        if let liquidGlassView {
-            backgroundColor = .clear
-            liquidGlassView.configuration = LiquidGlassPreset.tinted(tint, intensity: 0.18, shadowOpacity: 0.12)
-        } else {
-            backgroundColor = tint.withAlphaComponent(0.14)
-            layer.borderColor = tint.withAlphaComponent(0.35).cgColor
-        }
+        applyBannerStyle()
         titleLabel.text = item.title
         titleLabel.textColor = tint
         detailLabel.text = item.detail

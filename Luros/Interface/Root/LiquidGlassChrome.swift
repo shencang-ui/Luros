@@ -1,12 +1,28 @@
 import ObjectiveC
 import UIKit
 
-/// Controls whether iOS 16–25 Liquid Glass surfaces render with the default frosted
-/// `.regular` optical style or the optional crystal `.clear` optical style.
+/// Controls whether iOS 16–25 Liquid Glass surfaces are enabled and whether they
+/// render with the default frosted `.regular` or optional crystal `.clear` style.
 @MainActor
 enum LiquidGlassAppearance {
     static let changed = Notification.Name("com.fluoxetine.luros.liquidGlassAppearanceChanged")
+    private static let enabledKey = "ui.liquidGlass.enabled"
     private static let clearKey = "ui.liquidGlass.clearStyle"
+
+    static var isEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+        set {
+            let current = UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
+            guard newValue != current else { return }
+            UserDefaults.standard.set(newValue, forKey: enabledKey)
+            NotificationCenter.default.post(name: changed, object: nil)
+            if newValue {
+                LiquidGlass.invalidateAllBackdrops()
+            } else {
+                LiquidGlassScheduler.shared.updateDisplayLinkState()
+            }
+        }
+    }
 
     static var isClearStyle: Bool {
         get { UserDefaults.standard.bool(forKey: clearKey) }
@@ -232,7 +248,13 @@ final class LiquidGlassBarButton: UIButton {
     }
 
     private let buttonShape: Shape
+    private let buttonImage: UIImage?
+    private let buttonTitle: String?
+    private let buttonPointSize: CGFloat?
+    private let classicContentInsets: NSDirectionalEdgeInsets?
+    private let classicSymbolWeight: UIImage.SymbolWeight
     private let glassView: LiquidGlassView
+    private var appearanceObserver: NSObjectProtocol?
 
     weak var backdropSourceView: UIView? {
         didSet {
@@ -253,9 +275,16 @@ final class LiquidGlassBarButton: UIButton {
         image: UIImage? = nil,
         title: String? = nil,
         pointSize: CGFloat? = nil,
-        shadowOpacity: CGFloat = 0.14
+        shadowOpacity: CGFloat = 0.14,
+        classicContentInsets: NSDirectionalEdgeInsets? = nil,
+        classicSymbolWeight: UIImage.SymbolWeight = .regular
     ) {
         self.buttonShape = shape
+        self.buttonImage = image
+        self.buttonTitle = title
+        self.buttonPointSize = pointSize
+        self.classicContentInsets = classicContentInsets
+        self.classicSymbolWeight = classicSymbolWeight
 
         let config = LiquidGlassPreset.control(shadowOpacity: shadowOpacity)
 
@@ -275,31 +304,16 @@ final class LiquidGlassBarButton: UIButton {
         glassView.captureScale = 1.0
         LiquidGlassPreset.bind(glassView) { LiquidGlassPreset.control(shadowOpacity: shadowOpacity) }
         insertSubview(glassView, at: 0)
-
-        var buttonConfig = UIButton.Configuration.plain()
-        buttonConfig.background.backgroundColor = .clear
-        buttonConfig.baseForegroundColor = .label
-        if let image {
-            buttonConfig.image = image
-            let resolvedPointSize = pointSize ?? (title == nil ? 16 : 14)
-            buttonConfig.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
-                pointSize: resolvedPointSize,
-                weight: .semibold
-            )
-        }
-        if let title {
-            buttonConfig.title = title
-            buttonConfig.imagePadding = 6
-            buttonConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
-            buttonConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-                var outgoing = incoming
-                outgoing.font = .preferredFont(forTextStyle: .subheadline)
-                return outgoing
+        appearanceObserver = NotificationCenter.default.addObserver(
+            forName: LiquidGlassAppearance.changed,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.applyAppearance()
             }
-        } else {
-            buttonConfig.contentInsets = .zero
         }
-        self.configuration = buttonConfig
+        applyAppearance()
 
         if case let .circle(diameter) = shape {
             frame = CGRect(origin: .zero, size: CGSize(width: diameter, height: diameter))
@@ -313,13 +327,61 @@ final class LiquidGlassBarButton: UIButton {
         fatalError("Use init(shape:image:title:pointSize:)")
     }
 
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    private func applyAppearance() {
+        let glassEnabled = LiquidGlassAppearance.isEnabled
+        glassView.isHidden = !glassEnabled
+
+        var buttonConfig = UIButton.Configuration.plain()
+        buttonConfig.background.backgroundColor = .clear
+        buttonConfig.baseForegroundColor = glassEnabled ? .label : .tintColor
+        if let buttonImage {
+            buttonConfig.image = buttonImage
+            let resolvedPointSize: CGFloat
+            let resolvedWeight: UIImage.SymbolWeight
+            if glassEnabled {
+                resolvedPointSize = buttonPointSize ?? (buttonTitle == nil ? 16 : 14)
+                resolvedWeight = .semibold
+            } else {
+                resolvedPointSize = buttonTitle == nil ? (buttonPointSize ?? 17) : 14
+                resolvedWeight = classicSymbolWeight
+            }
+            buttonConfig.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
+                pointSize: resolvedPointSize,
+                weight: resolvedWeight
+            )
+        }
+        if let buttonTitle {
+            buttonConfig.title = buttonTitle
+            buttonConfig.imagePadding = 6
+            buttonConfig.contentInsets = glassEnabled
+                ? NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
+                : (classicContentInsets ?? NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+            buttonConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = .preferredFont(forTextStyle: .subheadline)
+                return outgoing
+            }
+        } else {
+            buttonConfig.contentInsets = .zero
+        }
+        self.configuration = buttonConfig
+        invalidateIntrinsicContentSize()
+    }
+
     override var intrinsicContentSize: CGSize {
         switch buttonShape {
         case let .circle(diameter):
             return CGSize(width: diameter, height: diameter)
         case let .capsule(height):
             let base = super.intrinsicContentSize
-            return CGSize(width: max(height, ceil(base.width)), height: height)
+            let targetHeight = LiquidGlassAppearance.isEnabled ? height : max(28, ceil(base.height))
+            return CGSize(width: max(targetHeight, ceil(base.width)), height: targetHeight)
         }
     }
 
@@ -332,10 +394,17 @@ final class LiquidGlassBarButton: UIButton {
     override var isHighlighted: Bool {
         didSet {
             guard isHighlighted != oldValue else { return }
-            guard !UIAccessibility.isReduceMotionEnabled else {
+            guard LiquidGlassAppearance.isEnabled else {
                 transform = .identity
+                alpha = isHighlighted ? 0.35 : 1.0
                 return
             }
+            guard !UIAccessibility.isReduceMotionEnabled else {
+                transform = .identity
+                alpha = isHighlighted ? 0.5 : 1.0
+                return
+            }
+            alpha = 1.0
             let target = isHighlighted ? CGAffineTransform(scaleX: 1.06, y: 1.06) : .identity
             UIView.animate(
                 withDuration: isHighlighted ? 0.14 : 0.36,
@@ -478,6 +547,12 @@ final class LiquidGlassSegmentedControl: UIView {
         ) { [weak self] _ in
             self?.updateAccessibilityState()
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(updateAccessibilityState),
+            name: LiquidGlassAppearance.changed,
+            object: nil
+        )
 
         updateAccessibilityState()
         updateSelectionAppearance(animated: false)
@@ -489,6 +564,7 @@ final class LiquidGlassSegmentedControl: UIView {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         if let observer {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -509,9 +585,12 @@ final class LiquidGlassSegmentedControl: UIView {
             reducedTransparencyPill.isHidden = true
             return
         }
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        selectionLensView.isHidden = reduceTransparency
-        reducedTransparencyPill.isHidden = !reduceTransparency
+        let useClassicPill = UIAccessibility.isReduceTransparencyEnabled || !LiquidGlassAppearance.isEnabled
+        selectionLensView.isHidden = useClassicPill
+        reducedTransparencyPill.isHidden = !useClassicPill
+        if useClassicPill {
+            updateClassicPillAppearance()
+        }
 
         let insetX: CGFloat = 4
         let insetY: CGFloat = 4
@@ -543,10 +622,26 @@ final class LiquidGlassSegmentedControl: UIView {
     }
 
     @objc private func updateAccessibilityState() {
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        selectionLensView.isHidden = reduceTransparency || segmentViews.isEmpty
-        reducedTransparencyPill.isHidden = !reduceTransparency || segmentViews.isEmpty
+        let useClassicPill = UIAccessibility.isReduceTransparencyEnabled || !LiquidGlassAppearance.isEnabled
+        selectionLensView.isHidden = useClassicPill || segmentViews.isEmpty
+        reducedTransparencyPill.isHidden = !useClassicPill || segmentViews.isEmpty
+        if useClassicPill {
+            updateClassicPillAppearance()
+        }
         setNeedsLayout()
+    }
+
+    private func updateClassicPillAppearance() {
+        if UIAccessibility.isReduceTransparencyEnabled {
+            reducedTransparencyPill.backgroundColor = UIColor.label.withAlphaComponent(0.14)
+            reducedTransparencyPill.layer.shadowOpacity = 0
+        } else {
+            reducedTransparencyPill.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.92)
+            reducedTransparencyPill.layer.shadowColor = UIColor.black.cgColor
+            reducedTransparencyPill.layer.shadowOpacity = 0.12
+            reducedTransparencyPill.layer.shadowRadius = 4
+            reducedTransparencyPill.layer.shadowOffset = CGSize(width: 0, height: 1)
+        }
     }
 
     private func updateSelectionAppearance(animated: Bool) {
@@ -560,7 +655,7 @@ final class LiquidGlassSegmentedControl: UIView {
             self.selectionLensView.frame = targetFrame
             self.reducedTransparencyPill.frame = targetFrame
             self.reducedTransparencyPill.layer.cornerRadius = targetFrame.height * 0.5
-            self.selectionLensView.transform = (self.isScrubbing && !UIAccessibility.isReduceMotionEnabled)
+            self.selectionLensView.transform = (self.isScrubbing && LiquidGlassAppearance.isEnabled && !UIAccessibility.isReduceMotionEnabled)
                 ? CGAffineTransform(scaleX: 1.05, y: 1.08)
                 : .identity
         }
@@ -711,10 +806,11 @@ final class LiquidGlassMorphMenu: UIView {
     private var morphStartProgress: CGFloat = 0
     private var morphTargetProgress: CGFloat = 0
     private var animStartTime: CFTimeInterval = 0
-    private var animDuration: CFTimeInterval = 0.46
+    private var animDuration: CFTimeInterval = 0.54
+    private var isAnimating = false
     private var isSubmenuTransition = false
     private var submenuFromFrame: CGRect = .zero
-    private var displayLink: CADisplayLink?
+    private var currentShadowOpacity: CGFloat = 0
     private var dismissCompletion: (() -> Void)?
     private var isClosing = false
     var onDismiss: (() -> Void)?
@@ -734,10 +830,10 @@ final class LiquidGlassMorphMenu: UIView {
         self.senderAnchor = senderAnchor
         self.menuStack = [(title: nil, elements: elements)]
 
-        let glassConfig = LiquidGlassPreset.surface(shadowOpacity: 0.18)
+        let glassConfig = LiquidGlassPreset.surface(shadowOpacity: 0.0)
         self.glassContainer = LiquidGlassContainerView(
             style: .custom(glassConfig),
-            mergeSpacing: 36.0
+            mergeSpacing: 58.0
         )
         self.anchorItem = LiquidGlassContainerItem(
             id: "anchor",
@@ -778,7 +874,12 @@ final class LiquidGlassMorphMenu: UIView {
         glassContainer.captureScale = 1.0
         glassContainer.backdropSourceView = backdropSourceView
         glassContainer.isUserInteractionEnabled = true
-        LiquidGlassPreset.bind(glassContainer) { LiquidGlassPreset.surface(shadowOpacity: 0.18) }
+        glassContainer.onBeforeRender = { [weak self] timestamp in
+            self?.stepMorphAnimation(timestamp: timestamp)
+        }
+        LiquidGlassPreset.bind(glassContainer) { [weak self] in
+            LiquidGlassPreset.surface(shadowOpacity: self?.currentShadowOpacity ?? 0.18)
+        }
         addSubview(glassContainer)
 
         anchorItem.contentView.layer.mask = nil
@@ -829,10 +930,6 @@ final class LiquidGlassMorphMenu: UIView {
         fatalError("Use init(elements:anchorFrameInHost:hostBounds:safeAreaInsets:backdropSourceView:sourceButton:senderAnchor:)")
     }
 
-    deinit {
-        displayLink?.invalidate()
-    }
-
     override func accessibilityPerformEscape() -> Bool {
         dismiss(animated: true)
         return true
@@ -844,19 +941,25 @@ final class LiquidGlassMorphMenu: UIView {
         hostView.addSubview(self)
         layoutIfNeeded()
 
-        sourceButton?.alpha = 0
         menuScrollView.isUserInteractionEnabled = true
 
         if UIAccessibility.isReduceMotionEnabled {
+            isAnimating = false
             morphProgress = 1
-            applyMorphState(progress: 1)
+            applyMorphState(rawProgress: 1)
+            LiquidGlassScheduler.shared.renderNow()
+            sourceButton?.alpha = 0
             return
         }
 
         isClosing = false
+        isAnimating = false
         morphProgress = 0
-        applyMorphState(progress: 0)
-        startDisplayAnimation(targetProgress: 1.0, duration: 0.46)
+        applyMorphState(rawProgress: 0)
+        // Render frame 0 before hiding the underlying nav-bar button so the handoff never blinks.
+        LiquidGlassScheduler.shared.renderNow()
+        sourceButton?.alpha = 0
+        startDisplayAnimation(targetProgress: 1.0, duration: 0.54)
     }
 
     func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
@@ -870,12 +973,13 @@ final class LiquidGlassMorphMenu: UIView {
             return
         }
 
-        let remaining = max(0.08, Double(morphProgress))
+        let remaining = max(0.08, Double(min(1.0, morphProgress)))
         startDisplayAnimation(targetProgress: 0.0, duration: 0.36 * remaining)
     }
 
     private func completeDismiss() {
-        stopDisplayLink()
+        isAnimating = false
+        isSubmenuTransition = false
         sourceButton?.alpha = 1
         removeFromSuperview()
         let onDone = dismissCompletion
@@ -886,42 +990,27 @@ final class LiquidGlassMorphMenu: UIView {
 
     private func startDisplayAnimation(targetProgress: CGFloat, duration: CFTimeInterval) {
         isSubmenuTransition = false
-        morphStartProgress = morphProgress
+        isAnimating = true
+        morphStartProgress = min(1.0, max(0.0, morphProgress))
         morphTargetProgress = targetProgress
         animStartTime = CACurrentMediaTime()
         animDuration = max(0.01, duration)
-        LiquidGlassScheduler.shared.wake(minimumDuration: animDuration + 0.12)
-        ensureDisplayLink()
+        LiquidGlassScheduler.shared.wake(minimumDuration: animDuration + 0.25)
     }
 
     private func startSubmenuResizeAnimation(from oldFrame: CGRect) {
         isSubmenuTransition = true
+        isAnimating = false
         submenuFromFrame = oldFrame
         animStartTime = CACurrentMediaTime()
         animDuration = 0.28
-        LiquidGlassScheduler.shared.wake(minimumDuration: animDuration + 0.08)
-        ensureDisplayLink()
+        LiquidGlassScheduler.shared.wake(minimumDuration: animDuration + 0.16)
     }
 
-    private func ensureDisplayLink() {
-        if displayLink == nil {
-            let link = CADisplayLink(target: self, selector: #selector(tickMorphAnimation))
-            if #available(iOS 15.0, *) {
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            }
-            link.add(to: .main, forMode: .common)
-            displayLink = link
-        }
-    }
-
-    private func stopDisplayLink() {
-        displayLink?.invalidate()
-        displayLink = nil
-    }
-
-    @objc private func tickMorphAnimation() {
-        let elapsed = CACurrentMediaTime() - animStartTime
-        let rawT = min(1.0, max(0.0, elapsed / animDuration))
+    private func stepMorphAnimation(timestamp: CFTimeInterval) {
+        guard isAnimating || isSubmenuTransition else { return }
+        let elapsed = max(0.0, timestamp - animStartTime)
+        let rawT = min(1.0, elapsed / animDuration)
 
         if isSubmenuTransition {
             let eased = smoothstep(0.0, 1.0, CGFloat(rawT))
@@ -934,32 +1023,53 @@ final class LiquidGlassMorphMenu: UIView {
             panelItem.frame = curFrame
             panelItem.shape = .roundedRect(cornerRadius: 22, continuous: true)
             panelItem.contentView.layer.cornerRadius = 22
-            layoutScrollInsidePanel(panelSize: curFrame.size, contentScale: 1.0)
+            layoutScrollInsidePanel(panelSize: curFrame.size, contentScale: 1.0, yOffset: 0)
             menuScrollView.alpha = 1
             glassContainer.syncItemContentFrames()
             if rawT >= 1.0 {
                 isSubmenuTransition = false
-                stopDisplayLink()
+            } else {
+                LiquidGlassScheduler.shared.wake(minimumDuration: 0.16)
             }
             return
         }
 
-        // Smooth quintic-like curve for liquid motion
-        let t = CGFloat(rawT)
-        let eased = t * t * (3.0 - 2.0 * t)
-        let nextProgress = morphStartProgress + (morphTargetProgress - morphStartProgress) * eased
-        morphProgress = nextProgress
-        applyMorphState(progress: nextProgress)
+        let nextRawProgress: CGFloat
+        if morphTargetProgress > morphStartProgress {
+            let springVal = springOpenCurve(CGFloat(rawT))
+            nextRawProgress = morphStartProgress + (morphTargetProgress - morphStartProgress) * springVal
+        } else {
+            let t = CGFloat(rawT)
+            let eased = t * t * (3.0 - 2.0 * t)
+            nextRawProgress = morphStartProgress + (morphTargetProgress - morphStartProgress) * eased
+        }
+        morphProgress = nextRawProgress
 
         if rawT >= 1.0 {
             morphProgress = morphTargetProgress
-            applyMorphState(progress: morphTargetProgress)
+            applyMorphState(rawProgress: morphTargetProgress)
+            isAnimating = false
             if isClosing {
                 completeDismiss()
-            } else {
-                stopDisplayLink()
             }
+        } else {
+            applyMorphState(rawProgress: nextRawProgress)
+            LiquidGlassScheduler.shared.wake(minimumDuration: 0.16)
         }
+    }
+
+    /// Analytical underdamped spring (zeta = 0.76, omega = 13.8) giving a crisp
+    /// liquid bloom with a gentle ~2.5% elastic settle over ~0.54s.
+    private func springOpenCurve(_ t: CGFloat) -> CGFloat {
+        let clamped = max(0, min(1, t))
+        if clamped >= 1 { return 1 }
+        let sec = clamped * CGFloat(animDuration)
+        let zeta: CGFloat = 0.76
+        let omega: CGFloat = 13.8
+        let wd = omega * sqrt(1.0 - zeta * zeta)
+        let env = exp(-zeta * omega * sec)
+        let osc = cos(wd * sec) + (zeta / sqrt(1.0 - zeta * zeta)) * sin(wd * sec)
+        return 1.0 - env * osc
     }
 
     private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
@@ -967,31 +1077,34 @@ final class LiquidGlassMorphMenu: UIView {
         return t * t * (3.0 - 2.0 * t)
     }
 
-    /// Computes exact symmetric split/fuse metaball geometry for `progress` in `0...1`.
-    /// - Open (`0 → 1`): droplet buds down out of `…` first (stretching the liquid bridge),
-    ///   snaps free once clearing `mergeSpacing / 3`, and blooms from the top-trailing corner.
-    /// - Close (`1 → 0`): contracts back into a compact droplet below `…` first,
-    ///   then re-engages the liquid bridge and pulls back into the circle center.
-    private func applyMorphState(progress p: CGFloat) {
+    /// Three-phase symmetric split/fuse liquid geometry:
+    /// - Bud & neck (`0.00 → 0.48`): teardrop buds downward out of `…` with dynamic
+    ///   `mergeSpacing` (`58 → 0`) forming an elongated refractive liquid bridge that snaps cleanly.
+    /// - Corner bloom (`0.28 → 1.00`): expands toward trailing edge into full glass sheet with subtle spring settle.
+    /// - Close (`1.00 → 0.00`): content fades out early (`0.92 → 0.56`), panel contracts to droplet,
+    ///   re-bridges at `58pt` mergeSpacing, and fuses symmetrically back into `…`.
+    private func applyMorphState(rawProgress p: CGFloat) {
+        let u = min(1.0, max(0.0, p))
+        let overshoot = max(0.0, p - 1.0)
         let expanded = expandedFrameInHost
         let dropletSide = min(34.0, min(anchorFrameInHost.width, anchorFrameInHost.height) - 2.0)
 
-        // Position drops early on open (0.00 → 0.56) and lifts last on close.
-        let posT = smoothstep(0.00, 0.56, p)
-        // Size blooms late on open (0.28 → 1.00) and contracts first on close.
-        let sizeT = smoothstep(0.28, 1.00, p)
+        let posT = smoothstep(0.00, 0.48, u)
+        let sizeT = smoothstep(0.28, 1.00, u)
+        let xT = smoothstep(0.24, 0.92, u)
 
-        let curWidth = dropletSide + (expanded.width - dropletSide) * sizeT
-        let curHeight = dropletSide + (expanded.height - dropletSide) * sizeT
+        let stretch = sin(.pi * smoothstep(0.06, 0.48, u)) * (1.0 - sizeT)
+        let baseWidth = dropletSide + (expanded.width - dropletSide) * sizeT
+        let baseHeight = dropletSide + (expanded.height - dropletSide) * sizeT
+        let curWidth = max(24.0, (baseWidth - 4.0 * stretch) * (1.0 + overshoot * 0.35))
+        let curHeight = max(24.0, (baseHeight + 10.0 * stretch) * (1.0 + overshoot * 0.55))
 
-        // Horizontal alignment: droplet starts centered on anchor, expanding toward target edge.
         let startCenterX = anchorFrameInHost.midX
         let endCenterX: CGFloat = laysOutRightToLeft
             ? (expanded.minX + curWidth * 0.5)
             : (expanded.maxX - curWidth * 0.5)
-        let curCenterX = startCenterX + (endCenterX - startCenterX) * sizeT
+        let curCenterX = startCenterX + (endCenterX - startCenterX) * xT
 
-        // Vertical position: buds straight down from anchor center to expanded.minY.
         let startMinY = anchorFrameInHost.midY - dropletSide * 0.5
         let endMinY = expanded.minY
         let curMinY = startMinY + (endMinY - startMinY) * posT
@@ -1003,36 +1116,55 @@ final class LiquidGlassMorphMenu: UIView {
             height: curHeight
         )
 
-        let startRadius = dropletSide * 0.5
-        let currentRadius = startRadius + (22.0 - startRadius) * sizeT
+        let maxRadius = min(curWidth, curHeight) * 0.5
+        let currentRadius = min(maxRadius, dropletSide * 0.5 + (22.0 - dropletSide * 0.5) * sizeT)
 
-        // Subtle elastic squeeze on bud-off / absorption swell on fuse-in.
-        let bridgePulse = sin(.pi * smoothstep(0.04, 0.52, p))
-        anchorItem.pressScale = isClosing ? (1.0 + 0.08 * bridgePulse) : (1.0 - 0.08 * bridgePulse)
+        let bridgeFactor = 1.0 - smoothstep(0.34, 0.56, u)
+        let nextMergeSpacing = 58.0 * bridgeFactor
+        if abs(glassContainer.mergeSpacing - nextMergeSpacing) > 0.2 {
+            glassContainer.mergeSpacing = nextMergeSpacing
+        }
+
+        let targetShadow = 0.18 * smoothstep(0.04, 0.44, u)
+        if abs(targetShadow - currentShadowOpacity) > 0.002 || (u == 0 && currentShadowOpacity != 0) {
+            currentShadowOpacity = targetShadow
+            var cfg = glassContainer.configuration
+            cfg.shadowOpacity = targetShadow
+            glassContainer.configuration = cfg
+        }
+
+        if isClosing {
+            let swell = sin(.pi * smoothstep(0.00, 0.42, u))
+            anchorItem.pressScale = 1.0 + 0.11 * swell
+        } else {
+            let recoil = sin(.pi * smoothstep(0.00, 0.46, u))
+            anchorItem.pressScale = 1.0 - 0.09 * recoil
+        }
 
         panelItem.frame = currentFrame
         panelItem.shape = .roundedRect(cornerRadius: currentRadius, continuous: true)
         panelItem.contentView.layer.cornerRadius = currentRadius
 
-        let contentScale = 0.78 + 0.22 * sizeT
-        layoutScrollInsidePanel(panelSize: currentFrame.size, contentScale: contentScale)
+        let contentScale = 0.84 + 0.16 * sizeT
+        let yOffset = -10.0 * (1.0 - sizeT)
+        layoutScrollInsidePanel(panelSize: currentFrame.size, contentScale: contentScale, yOffset: yOffset)
         if isClosing {
-            menuScrollView.alpha = smoothstep(0.58, 0.94, p)
+            menuScrollView.alpha = smoothstep(0.56, 0.92, u)
         } else {
-            menuScrollView.alpha = smoothstep(0.24, 0.68, p)
+            menuScrollView.alpha = smoothstep(0.36, 0.78, u)
         }
 
         glassContainer.syncItemContentFrames()
     }
 
-    private func layoutScrollInsidePanel(panelSize: CGSize, contentScale: CGFloat) {
+    private func layoutScrollInsidePanel(panelSize: CGSize, contentScale: CGFloat, yOffset: CGFloat) {
         let fullSize = expandedFrameInHost.size
         menuScrollView.transform = .identity
         menuScrollView.bounds = CGRect(origin: .zero, size: fullSize)
         let scaledW = fullSize.width * contentScale
         let scaledH = fullSize.height * contentScale
         let centerX = laysOutRightToLeft ? (scaledW * 0.5) : (panelSize.width - scaledW * 0.5)
-        menuScrollView.center = CGPoint(x: centerX, y: scaledH * 0.5)
+        menuScrollView.center = CGPoint(x: centerX, y: scaledH * 0.5 + yOffset)
         menuScrollView.transform = CGAffineTransform(scaleX: contentScale, y: contentScale)
     }
 
@@ -1126,7 +1258,7 @@ final class LiquidGlassMorphMenu: UIView {
         totalHeight += 8
 
         let menuWidth = min(256.0, max(180.0, bounds.width - 24.0))
-        let topY = anchorFrameInHost.maxY + 15.0
+        let topY = anchorFrameInHost.maxY + 14.0
         let maxAvailableHeight = max(120.0, bounds.height - topY - safeAreaInsets.bottom - 20.0)
         let clampedHeight = min(totalHeight, min(bounds.height * 0.68, maxAvailableHeight))
 

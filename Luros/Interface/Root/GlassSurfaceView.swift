@@ -48,6 +48,15 @@ final class GlassSurfaceView: UIView {
             effect.snp.makeConstraints { $0.edges.equalToSuperview() }
             effectView = effect
         } else if cornerRadius > 0 {
+            let effect = UIVisualEffectView()
+            effect.effect = UIBlurEffect(style: .systemThinMaterial)
+            effect.layer.cornerRadius = cornerRadius
+            effect.layer.cornerCurve = .continuous
+            effect.clipsToBounds = true
+            addSubview(effect)
+            effect.snp.makeConstraints { $0.edges.equalToSuperview() }
+            effectView = effect
+
             let config = LiquidGlassPreset.surface(shadowOpacity: 0)
             let liquidGlass = LiquidGlassView(
                 style: .custom(config),
@@ -76,6 +85,15 @@ final class GlassSurfaceView: UIView {
                 queue: .main,
             ) { [weak self] _ in
                 self?.applyAccessibilityAppearance()
+            },
+            NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyAccessibilityAppearance()
+                }
             },
         ]
         applyAccessibilityAppearance()
@@ -111,9 +129,12 @@ final class GlassSurfaceView: UIView {
             opaqueFallback.layer.borderWidth = 0
         }
 
-        effectView?.isHidden = reduceTransparency
-        if radius > 0, effectView == nil {
-            liquidGlassView?.isHidden = reduceTransparency
+        if let liquidGlassView {
+            let useGlass = !reduceTransparency && LiquidGlassAppearance.isEnabled
+            liquidGlassView.isHidden = !useGlass
+            effectView?.isHidden = reduceTransparency || useGlass
+        } else {
+            effectView?.isHidden = reduceTransparency
         }
     }
 }

@@ -73,8 +73,12 @@ open class LiquidGlassContainerView: UIView, LiquidGlassRenderable {
     /// Detailed optical parameters shared across the merged glass field.
     public var configuration: LiquidGlassConfiguration {
         didSet {
-            syncMotionLightSubscription()
-            updateAccessibilityState()
+            if oldValue.motionResponsiveLight != configuration.motionResponsiveLight {
+                syncMotionLightSubscription()
+            }
+            if oldValue.respectsAccessibilitySettings != configuration.respectsAccessibilitySettings {
+                updateAccessibilityState()
+            }
             setNeedsBackdropUpdate()
         }
     }
@@ -115,6 +119,9 @@ open class LiquidGlassContainerView: UIView, LiquidGlassRenderable {
 
     /// Active glass items managed by this container (up to 16 rendered simultaneously).
     public private(set) var items: [LiquidGlassContainerItem] = []
+
+    /// Optional per-frame hook invoked on the shared display link right before items are sampled and encoded.
+    public var onBeforeRender: ((_ timestamp: CFTimeInterval) -> Void)?
 
     private var metalLayer: CAMetalLayer?
     private var isMotionSubscribed = false
@@ -257,18 +264,23 @@ open class LiquidGlassContainerView: UIView, LiquidGlassRenderable {
     }
 
     public func syncItemContentFrames() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         for item in items {
             item.contentView.isHidden = item.isHidden
-            item.contentView.frame = item.frame
-            item.contentView.transform = item.pressScale == 1.0
-                ? .identity
-                : CGAffineTransform(scaleX: item.pressScale, y: item.pressScale)
+            item.contentView.transform = .identity
+            item.contentView.bounds = CGRect(origin: .zero, size: item.frame.size)
+            item.contentView.center = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            if item.pressScale != 1.0 {
+                item.contentView.transform = CGAffineTransform(scaleX: item.pressScale, y: item.pressScale)
+            }
             item.maskLayer.frame = item.contentView.bounds
             item.maskLayer.path = LiquidGlassHelpers.makeMaskPath(
                 bounds: item.contentView.bounds,
                 shape: item.shape
             )
         }
+        CATransaction.commit()
         needsRender = true
         if window != nil {
             LiquidGlassScheduler.shared.wake(minimumDuration: 0.55)
@@ -411,6 +423,7 @@ open class LiquidGlassContainerView: UIView, LiquidGlassRenderable {
         commandBufferProvider: () -> MTLCommandBuffer?,
         excludedLayersFor: (UIView) -> [CALayer]
     ) -> Bool {
+        onBeforeRender?(timestamp)
         if shouldUseReducedTransparency {
             return false
         }
@@ -454,9 +467,28 @@ open class LiquidGlassContainerView: UIView, LiquidGlassRenderable {
 
         var unionRect = CGRect.null
         for item in visibleItems.prefix(kLiquidGlassMaxShapes) {
-            let liveFrame = item.contentView.layer.presentation()?.frame ?? item.frame
+            let liveFrame: CGRect
+            if item.contentView.layer.animationKeys()?.isEmpty == false,
+               let pres = item.contentView.layer.presentation() {
+                let size = pres.bounds.size
+                liveFrame = CGRect(
+                    x: pres.position.x - size.width * 0.5,
+                    y: pres.position.y - size.height * 0.5,
+                    width: size.width,
+                    height: size.height
+                )
+            } else {
+                liveFrame = item.frame
+            }
             liveFrames.append((item, liveFrame))
-            unionRect = unionRect.union(liveFrame)
+            let scale = max(item.pressScale, 0.25)
+            let visualRect = CGRect(
+                x: liveFrame.midX - liveFrame.width * scale * 0.5,
+                y: liveFrame.midY - liveFrame.height * scale * 0.5,
+                width: liveFrame.width * scale,
+                height: liveFrame.height * scale
+            )
+            unionRect = unionRect.union(visualRect)
             snapshots.append(ItemSnapshot(
                 id: item.id,
                 x: Int((liveFrame.origin.x * 4).rounded()),

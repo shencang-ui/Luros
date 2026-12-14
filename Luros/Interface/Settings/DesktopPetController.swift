@@ -282,7 +282,7 @@ final class DesktopPetController: TableController {
             content.text = row.title
             cell.contentConfiguration = content
             cell.selectionStyle = .none
-            let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
+            let toggle = LurosSwitch.reuse(cell.accessoryView)
             toggle.isOn = switchOn
             toggle.accessibilityLabel = row.title
             let rowID = row.id
@@ -709,18 +709,23 @@ private final class DesktopPetPreviewHeader: UIView {
 private final class DesktopPetSliderCell: UITableViewCell {
     private let titleLabel = UILabel()
     private let valueLabel = UILabel()
-    private let nativeSlider: UISlider?
+    private let sliderHost = UIView()
+    private let nativeSlider = UISlider()
     private let glassSlider: LiquidGlassSlider?
-    private var sliderControl: UIView { nativeSlider ?? glassSlider! }
+    private var appearanceObserver: NSObjectProtocol?
+    private var activeSlider: UIView {
+        if #unavailable(iOS 26), let glassSlider, LiquidGlassAppearance.isEnabled {
+            return glassSlider
+        }
+        return nativeSlider
+    }
     private var step: Float = 1
     private var onChange: ((Float) -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         if #available(iOS 26, *) {
-            nativeSlider = UISlider()
             glassSlider = nil
         } else {
-            nativeSlider = nil
             glassSlider = LiquidGlassSlider()
         }
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -737,17 +742,44 @@ private final class DesktopPetSliderCell: UITableViewCell {
         topRow.axis = .horizontal
         topRow.spacing = 8
 
-        if let nativeSlider {
-            nativeSlider.isContinuous = true
-            nativeSlider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
-        } else if let glassSlider {
+        sliderHost.clipsToBounds = false
+        nativeSlider.isContinuous = true
+        nativeSlider.addTarget(self, action: #selector(sliderChanged), for: .valueChanged)
+        nativeSlider.translatesAutoresizingMaskIntoConstraints = false
+        sliderHost.addSubview(nativeSlider)
+        NSLayoutConstraint.activate([
+            nativeSlider.leadingAnchor.constraint(equalTo: sliderHost.leadingAnchor),
+            nativeSlider.trailingAnchor.constraint(equalTo: sliderHost.trailingAnchor),
+            nativeSlider.topAnchor.constraint(equalTo: sliderHost.topAnchor),
+            nativeSlider.bottomAnchor.constraint(equalTo: sliderHost.bottomAnchor),
+        ])
+
+        if let glassSlider {
             glassSlider.activeTrackColor = .tintColor
             glassSlider.onValueChanged = { [weak self] val in
                 self?.handleStepChanged(Float(val))
             }
+            glassSlider.translatesAutoresizingMaskIntoConstraints = false
+            sliderHost.addSubview(glassSlider)
+            NSLayoutConstraint.activate([
+                glassSlider.leadingAnchor.constraint(equalTo: sliderHost.leadingAnchor),
+                glassSlider.trailingAnchor.constraint(equalTo: sliderHost.trailingAnchor),
+                glassSlider.topAnchor.constraint(equalTo: sliderHost.topAnchor),
+                glassSlider.bottomAnchor.constraint(equalTo: sliderHost.bottomAnchor),
+            ])
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applySliderMode()
+                }
+            }
         }
+        applySliderMode()
 
-        let stack = UIStackView(arrangedSubviews: [topRow, sliderControl])
+        let stack = UIStackView(arrangedSubviews: [topRow, sliderHost])
         stack.axis = .vertical
         stack.spacing = 6
         stack.clipsToBounds = false
@@ -767,6 +799,25 @@ private final class DesktopPetSliderCell: UITableViewCell {
         fatalError("Use init(style:reuseIdentifier:)")
     }
 
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    private func applySliderMode() {
+        let useGlass: Bool
+        if #available(iOS 26, *) {
+            useGlass = false
+        } else {
+            useGlass = glassSlider != nil && LiquidGlassAppearance.isEnabled
+        }
+        nativeSlider.isHidden = useGlass
+        glassSlider?.isHidden = !useGlass
+        activeSlider.accessibilityLabel = titleLabel.text
+        activeSlider.accessibilityValue = valueLabel.text
+    }
+
     func configure(
         title: String,
         valueText: String,
@@ -780,31 +831,28 @@ private final class DesktopPetSliderCell: UITableViewCell {
         valueLabel.text = valueText
         self.step = step
         self.onChange = onChange
-        if let nativeSlider {
-            nativeSlider.minimumValue = min
-            nativeSlider.maximumValue = max
-            if abs(nativeSlider.value - value) > 0.01 {
-                nativeSlider.value = value
-            }
-        } else if let glassSlider {
+        nativeSlider.minimumValue = min
+        nativeSlider.maximumValue = max
+        if abs(nativeSlider.value - value) > 0.01 {
+            nativeSlider.value = value
+        }
+        if let glassSlider {
             glassSlider.minimumValue = CGFloat(min)
             glassSlider.maximumValue = CGFloat(max)
             if abs(Float(glassSlider.value) - value) > 0.01 {
                 glassSlider.setValue(CGFloat(value), animated: false)
             }
         }
-        sliderControl.accessibilityLabel = title
-        sliderControl.accessibilityValue = valueText
+        applySliderMode()
     }
 
     @objc private func sliderChanged() {
-        guard let nativeSlider else { return }
         handleStepChanged(nativeSlider.value)
     }
 
     private func handleStepChanged(_ rawValue: Float) {
         let stepped = (rawValue / step).rounded() * step
-        nativeSlider?.setValue(stepped, animated: false)
+        nativeSlider.setValue(stepped, animated: false)
         glassSlider?.setValue(CGFloat(stepped), animated: false)
         onChange?(stepped)
     }

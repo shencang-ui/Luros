@@ -166,15 +166,14 @@ public actor AccountDesk {
                             models: models,
                             dataRoot: dataRoot,
                         )
-                        let tiers = ProviderModels.serviceTiers(provider, credentials: credentials)
                         if onlyExtraModels {
                             let asked = Set(models)
                             account.reasoningEfforts = facts.reasoningEfforts.filter { asked.contains($0.key) }
-                            account.serviceTiers = tiers.filter { asked.contains($0.key) }
+                            account.serviceTiers = facts.serviceTiers.filter { asked.contains($0.key) }
                             account.capabilities = facts.capabilities
                         } else {
                             account.reasoningEfforts = facts.reasoningEfforts
-                            account.serviceTiers = tiers
+                            account.serviceTiers = facts.serviceTiers
                             account.capabilities = facts.capabilities
                         }
                     }
@@ -317,6 +316,8 @@ public actor AccountDesk {
             }
             if provider == .antigravity {
                 AntigravityModelCache.shared.remove(storeID: id, dataRoot: dataRoot)
+            } else {
+                ProviderModelCache.shared.remove(storeID: id, dataRoot: dataRoot)
             }
         }
         if let dataRoot, !removedCredentials.isEmpty {
@@ -621,6 +622,21 @@ public actor AccountDesk {
         let models: [String]
         do {
             models = try await ProviderModels.fetch(provider, storeID: accountID, credentials: credentials, dataRoot: dataRoot)
+        } catch let error as ProviderLiveDiscovery.DiscoveryError where error.status == 401 && !credentials.refresh.isEmpty {
+            let renewed = await refreshedCredentials(for: provider, accountID: accountID, credentials: credentials, force: true)
+            do {
+                models = try await ProviderModels.fetch(provider, storeID: accountID, credentials: renewed, dataRoot: dataRoot)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as LurosError {
+                throw error
+            } catch let error as ProviderLiveDiscovery.DiscoveryError {
+                Self.log.notice("model fetch retry failed for \(accountID, privacy: .public): status=\(error.status ?? 0, privacy: .public)")
+                let suffix = error.status.map { " (HTTP \($0))" } ?? ""
+                throw LurosError(.unavailable, "Unable to fetch models\(suffix). You can retry or add a model ID manually.")
+            } catch {
+                throw LurosError(.unavailable, "Unable to fetch models. You can retry or add a model ID manually.")
+            }
         } catch let error as AntigravityLiveDiscovery.DiscoveryError where error.status == 401 && !credentials.refresh.isEmpty {
             let renewed = await refreshedCredentials(for: provider, accountID: accountID, credentials: credentials, force: true)
             do {
@@ -647,7 +663,12 @@ public actor AccountDesk {
             throw CancellationError()
         } catch let error as LurosError {
             throw error
+        } catch let error as ProviderLiveDiscovery.DiscoveryError {
+            Self.log.notice("model fetch failed for \(accountID, privacy: .public): status=\(error.status ?? 0, privacy: .public)")
+            let suffix = error.status.map { " (HTTP \($0))" } ?? ""
+            throw LurosError(.unavailable, "Unable to fetch models\(suffix). You can retry or add a model ID manually.")
         } catch {
+            Self.log.notice("model fetch failed for \(accountID, privacy: .public): \(error.localizedDescription, privacy: .public)")
             throw LurosError(.unavailable, "Unable to fetch models. You can retry or add a model ID manually.")
         }
         guard usesAPIKey else {
@@ -691,7 +712,12 @@ public actor AccountDesk {
                     if usesAPIKey {
                         try await verifyKey(request.provider, credentials, model)
                     } else {
-                        try await KWWKSignIn.enableCopilotModels(credentials, models: [model])
+                        let fresh = await self?.refreshedCredentials(
+                            for: request.provider,
+                            accountID: accountID,
+                            credentials: credentials,
+                        ) ?? credentials
+                        try await KWWKSignIn.enableCopilotModels(fresh, models: [model])
                     }
                     try Task.checkCancellation()
                     reporter.emit(taskID, "modelVerified", .object(["model": .string(model)]))
@@ -823,13 +849,20 @@ public actor AccountDesk {
                 // A store error names a status, never the secret.
                 throw LurosError(.internal, "Unable to save your sign-in: \(error.localizedDescription). Try again.")
             }
-            if run.provider == .antigravity, !(store is DeliveredCredentialSource) {
-                _ = try? await ProviderModels.fetch(
-                    .antigravity,
-                    storeID: run.accountID,
+            if !(store is DeliveredCredentialSource), !ProviderModels.usesAPIKey(run.provider, credentials: signedIn) {
+                let freshCredentials = await refreshedCredentials(
+                    for: run.provider,
+                    accountID: run.accountID,
                     credentials: signedIn,
-                    dataRoot: dataRoot,
                 )
+                _ = try? await Self.withDeadline(5) {
+                    try await ProviderModels.fetch(
+                        run.provider,
+                        storeID: run.accountID,
+                        credentials: freshCredentials,
+                        dataRoot: dataRoot,
+                    )
+                }
             }
             reporter.finish(taskID, .succeeded, "You are signed in.")
         } catch {

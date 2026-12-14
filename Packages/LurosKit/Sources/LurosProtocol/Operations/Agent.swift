@@ -423,6 +423,16 @@ public struct AgentModelParameters: Codable, Sendable, Equatable, Hashable {
     /// endpoint that refuses a figure it does not honour, and leaves the model
     /// with nothing its entry says.
     public var followsCatalog: Bool?
+    /// Explicit reasoning levels offered for this model. Absent or empty leaves
+    /// what the catalog or live provider says.
+    public var reasoningEfforts: [AgentReasoningEffort]?
+    /// Explicit service tiers offered for this model (`priority`, `ultrafast`).
+    /// Absent leaves what the catalog or live provider says.
+    public var serviceTiers: [AgentServiceTier]?
+    /// Explicit wire API (`openai-responses`, `openai-completions`,
+    /// `anthropic-messages`) for multi-protocol providers such as Copilot or
+    /// custom OpenAI-compatible endpoints. Absent leaves the resolved default.
+    public var wireAPI: String?
 
     public init(
         contextWindow: Int? = nil,
@@ -430,18 +440,27 @@ public struct AgentModelParameters: Codable, Sendable, Equatable, Hashable {
         acceptsImages: Bool? = nil,
         reasoning: Bool? = nil,
         followsCatalog: Bool? = nil,
+        reasoningEfforts: [AgentReasoningEffort]? = nil,
+        serviceTiers: [AgentServiceTier]? = nil,
+        wireAPI: String? = nil,
     ) {
         self.contextWindow = contextWindow
         self.maxTokens = maxTokens
         self.acceptsImages = acceptsImages
         self.reasoning = reasoning
         self.followsCatalog = followsCatalog
+        self.reasoningEfforts = reasoningEfforts
+        self.serviceTiers = serviceTiers
+        self.wireAPI = wireAPI
     }
 
     /// Whether anything here overrides the model's own record.
     public var hasAnythingToSay: Bool {
         contextWindow != nil || maxTokens != nil || acceptsImages != nil
             || reasoning != nil || followsCatalog != nil
+            || (reasoningEfforts?.isEmpty == false)
+            || serviceTiers != nil
+            || (wireAPI?.isEmpty == false)
     }
 }
 
@@ -466,8 +485,12 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
     /// The catalog it came from: a provider key of the one kwwk bundles
     /// (`deepseek`), or `models.dev`'s (`anthropic`).
     public var catalogProvider: String?
-    /// `models.dev` or `catalog`: which copy the entry was read from.
+    /// `models.dev`, `catalog`, `live`, or `family:<siblingID>`: which copy
+    /// the entry was read from.
     public var source: String?
+    /// The wire API the model routes through (`openai-responses`,
+    /// `openai-completions`, `anthropic-messages`, `chatgpt-codex`, ...).
+    public var wireAPI: String?
 
     public init(
         contextWindow: Int? = nil,
@@ -478,6 +501,7 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
         catalogTitle: String? = nil,
         catalogProvider: String? = nil,
         source: String? = nil,
+        wireAPI: String? = nil,
     ) {
         self.contextWindow = contextWindow
         self.maxTokens = maxTokens
@@ -487,6 +511,7 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
         self.catalogTitle = catalogTitle
         self.catalogProvider = catalogProvider
         self.source = source
+        self.wireAPI = wireAPI
     }
 }
 

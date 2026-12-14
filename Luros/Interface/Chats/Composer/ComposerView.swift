@@ -115,10 +115,18 @@ class ComposerView: ComposerSectionView {
             addSubview(effectView)
             glassEffectView = effectView
         } else {
+            let effectView = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            effectView.isUserInteractionEnabled = false
+            effectView.layer.cornerRadius = 16
+            effectView.layer.cornerCurve = .continuous
+            effectView.clipsToBounds = true
+            addSubview(effectView)
+            glassEffectView = effectView
+
             let config = LiquidGlassPreset.surface(shadowOpacity: 0.16)
             let liquidGlass = LiquidGlassView(
                 style: .custom(config),
-                shape: .roundedRect(cornerRadius: shadowContainer.layer.cornerRadius, continuous: true),
+                shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.ground, continuous: true),
                 isInteractive: false
             )
             liquidGlass.isUserInteractionEnabled = false
@@ -213,6 +221,15 @@ class ComposerView: ComposerSectionView {
         NotificationCenter.default.publisher(for: .lurosPluginUISlotsDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshMenus() }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: LiquidGlassAppearance.changed)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.applyShadowStyle()
+                self.setNeedsLayout()
+            }
             .store(in: &cancellables)
     }
 
@@ -595,14 +612,22 @@ class ComposerView: ComposerSectionView {
     /// The ground under the composer's bands: glass on iOS 26 and Liquid Glass
     /// before it, or a white card with a soft shadow when neither is active.
     private func applyShadowStyle() {
-        if let glassEffectView {
-            shadowContainer.backgroundColor = .clear
-            shadowContainer.layer.shadowOpacity = 0
-            glassEffectView.isHidden = false
+        if #available(iOS 26, *) {
+            if let glassEffectView {
+                shadowContainer.backgroundColor = .clear
+                shadowContainer.layer.shadowOpacity = 0
+                glassEffectView.isHidden = false
+            }
         } else if let liquidGlassView {
+            let useGlass = LiquidGlassAppearance.isEnabled
+            let radius: CGFloat = useGlass ? ComposerMetrics.Radius.ground : 16
+            shadowContainer.layer.cornerRadius = radius
+            dropContainer.layer.cornerRadius = radius
             shadowContainer.backgroundColor = .clear
             shadowContainer.layer.shadowOpacity = 0
-            liquidGlassView.isHidden = false
+            liquidGlassView.isHidden = !useGlass
+            glassEffectView?.layer.cornerRadius = radius
+            glassEffectView?.isHidden = useGlass
         } else {
             shadowContainer.backgroundColor = handlerColor
             shadowContainer.layer.shadowColor = UIColor.black.cgColor
@@ -613,12 +638,13 @@ class ComposerView: ComposerSectionView {
     }
 
     private func updateShadowGeometry() {
-        if let glassEffectView {
+        if #available(iOS 26, *) {
             shadowContainer.layer.shadowPath = nil
-            glassEffectView.frame = shadowContainer.frame
-        } else if let liquidGlassView {
+            glassEffectView?.frame = shadowContainer.frame
+        } else if liquidGlassView != nil {
             shadowContainer.layer.shadowPath = nil
-            liquidGlassView.frame = shadowContainer.frame
+            liquidGlassView?.frame = shadowContainer.frame
+            glassEffectView?.frame = shadowContainer.frame
         } else {
             shadowContainer.layer.shadowPath = UIBezierPath(
                 roundedRect: CGRect(origin: .zero, size: shadowContainer.frame.size),

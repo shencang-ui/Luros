@@ -145,6 +145,28 @@ public enum ProviderResolver {
         if let reasoning = parameters.reasoning {
             model.reasoning = reasoning
         }
+        if let wireAPI = parameters.wireAPI, !wireAPI.isEmpty {
+            model.api = wireAPI
+        }
+        if let efforts = parameters.reasoningEfforts, !efforts.isEmpty {
+            if parameters.reasoning == nil {
+                model.reasoning = efforts != [.off]
+            }
+            if model.api == "chatgpt-codex" {
+                let allowed = Set(efforts.map(\.rawValue))
+                var map: [String: String?] = [:]
+                for level in AgentReasoningEffort.allCases {
+                    map[level.rawValue] = allowed.contains(level.rawValue) ? level.rawValue : nil
+                }
+                model.thinkingLevelMap = map
+            }
+        }
+        if let tiers = parameters.serviceTiers {
+            let mapped = tiers.compactMap { ServiceTier(rawValue: $0.rawValue) }
+            var compat = model.compat ?? ModelCompat()
+            compat.serviceTiers = mapped
+            model.compat = compat
+        }
         return model
     }
 

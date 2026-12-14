@@ -23,7 +23,7 @@ final class SidebarSearchField: UIView {
 
     private let surface = UIView()
     private var liquidGlassView: LiquidGlassView?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     weak var backdropSourceView: UIView? {
         didSet {
@@ -89,13 +89,24 @@ final class SidebarSearchField: UIView {
             glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
             liquidGlassView = glass
         }
-        observer = NotificationCenter.default.addObserver(
-            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            self?.applySurfaceAppearance()
-        }
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                self?.applySurfaceAppearance()
+            },
+            NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applySurfaceAppearance()
+                }
+            },
+        ]
         applySurfaceAppearance()
 
         let magnifier = UIImageView(image: UIImage(systemName: "magnifyingglass")).then {
@@ -142,7 +153,9 @@ final class SidebarSearchField: UIView {
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func layoutSubviews() {
@@ -159,14 +172,11 @@ final class SidebarSearchField: UIView {
     @objc private dynamic func applySurfaceAppearance() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
-        if let liquidGlassView {
-            liquidGlassView.isHidden = reduceTransparency
-            surface.isHidden = !reduceTransparency
-            surface.backgroundColor = .secondarySystemGroupedBackground
-        } else {
-            surface.isHidden = false
-            surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
-        }
+        let useGlass = liquidGlassView != nil && LiquidGlassAppearance.isEnabled && !reduceTransparency
+        liquidGlassView?.isHidden = !useGlass
+        surface.isHidden = useGlass
+        clipsToBounds = !useGlass
+        surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
         surface.layer.borderWidth = (reduceTransparency || highContrast)
             ? Hairline.length(for: self)
             : 0

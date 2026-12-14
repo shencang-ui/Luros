@@ -67,15 +67,29 @@ public struct LurosDataRoot: Sendable, Hashable {
     /// one Antigravity account, shared between `credential-import` and chat
     /// sessions without storing any credential.
     public func antigravityModelsFile(for storeID: String) -> URL {
+        let safe = sanitizedStoreComponent(storeID, fallback: "antigravity")
+        return url
+            .appendingPathComponent("ModelData", isDirectory: true)
+            .appendingPathComponent("antigravity-\(safe).json")
+    }
+
+    /// `ModelData/provider-<storeID>.json`: the live model list fetched for
+    /// one provider account, shared between `credential-import` and chat
+    /// sessions without storing any credential.
+    public func providerModelsFile(for storeID: String) -> URL {
+        let safe = sanitizedStoreComponent(storeID, fallback: "provider")
+        return url
+            .appendingPathComponent("ModelData", isDirectory: true)
+            .appendingPathComponent("provider-\(safe).json")
+    }
+
+    private func sanitizedStoreComponent(_ storeID: String, fallback: String) -> String {
         let safe = String(storeID.map { character in
             character.isASCII && (character.isLetter || character.isNumber || character == "-" || character == "_" || character == "#")
                 ? character
                 : "_"
         })
-        let suffix = safe.isEmpty ? "antigravity" : safe
-        return url
-            .appendingPathComponent("ModelData", isDirectory: true)
-            .appendingPathComponent("antigravity-\(suffix).json")
+        return safe.isEmpty ? fallback : safe
     }
 
     public func project(named name: ProjectName) -> URL {

@@ -86,8 +86,6 @@ final class ChatController: UIViewController {
     private let latestMessageButton = UIButton(type: .system)
     private var latestMessageGlassView: LiquidGlassView?
     private weak var activeMorphMenu: LiquidGlassMorphMenu?
-    private var lastBackdropInvalidation: CFTimeInterval = 0
-    private var trailingBackdropInvalidation: DispatchWorkItem?
     private var lastBackdropStageSize: CGSize = .zero
     /// One tick per message the reader sent, at the list's trailing edge
     /// while it scrolls: dragged, it moves the list between them.
@@ -219,8 +217,20 @@ final class ChatController: UIViewController {
         super.init(nibName: nil, bundle: nil)
         navigationItem.titleView = titleView
         navigationItem.largeTitleDisplayMode = .never
-        let more: UIBarButtonItem
+        configureMoreBarButton()
+    }
+
+    private func configureMoreBarButton() {
+        let useNativeMenu: Bool
         if #available(iOS 26, *) {
+            useNativeMenu = true
+        } else {
+            useNativeMenu = !LiquidGlassAppearance.isEnabled
+        }
+        let more: UIBarButtonItem
+        if useNativeMenu {
+            activeMorphMenu?.dismiss(animated: false)
+            activeMorphMenu = nil
             more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
             more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self, weak more] completion in
                 guard let self, let more else { completion([]); return }
@@ -338,7 +348,7 @@ final class ChatController: UIViewController {
             navigationItem.scrollEdgeAppearance = clear
             navigationItem.compactAppearance = clear
         }
-        backdropStage.backgroundColor = .clear
+        backdropStage.backgroundColor = .pageBackground
         backdropStage.frame = view.bounds
         backdropStage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(backdropStage)
@@ -363,7 +373,6 @@ final class ChatController: UIViewController {
         view.addGestureRecognizer(keyboardDismissTap)
 
         replaceMessageList()
-        topBlur.backdropSourceView = backdropStage
         view.addSubview(topBlur)
 
         pluginBannerView.isHidden = true
@@ -452,6 +461,12 @@ final class ChatController: UIViewController {
         )
         NotificationCenter.default.addObserver(
             self,
+            selector: #selector(modelParametersChanged),
+            name: .modelParametersChanged,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
             selector: #selector(accountNamesChanged),
             name: .accountNamesChanged,
             object: nil,
@@ -472,6 +487,12 @@ final class ChatController: UIViewController {
             self,
             selector: #selector(applyTransparencyPreferences),
             name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+            object: nil,
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(liquidGlassAppearanceChanged),
+            name: LiquidGlassAppearance.changed,
             object: nil,
         )
         updateModelSelection()
@@ -580,9 +601,14 @@ final class ChatController: UIViewController {
             latestConfiguration.baseBackgroundColor = .secondarySystemGroupedBackground
         } else if #available(iOS 26, *) {
             latestConfiguration = .glass()
-        } else {
+        } else if LiquidGlassAppearance.isEnabled {
             latestConfiguration = .plain()
             latestConfiguration.background.backgroundColor = .clear
+        } else {
+            latestConfiguration = .plain()
+            latestConfiguration.background.customView = UIVisualEffectView(
+                effect: UIBlurEffect(style: .systemMaterial),
+            )
         }
         latestConfiguration.image = UIImage(systemName: "chevron.down")
         latestConfiguration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
@@ -598,7 +624,7 @@ final class ChatController: UIViewController {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         latestMessageButton.configuration = Self.latestButtonConfiguration(reduceTransparency: reduceTransparency)
         if let latestMessageGlassView {
-            latestMessageGlassView.isHidden = reduceTransparency
+            latestMessageGlassView.isHidden = reduceTransparency || !LiquidGlassAppearance.isEnabled
             latestMessageButton.sendSubviewToBack(latestMessageGlassView)
         }
         if reduceTransparency {
@@ -766,7 +792,10 @@ final class ChatController: UIViewController {
         }
         // Above the page's own background and nothing else: the background
         // view stays at the bottom, the list sits on it.
-        backdropStage.insertSubview(messageList, aboveSubview: chatBackground)
+        backdropStage.insertSubview(chatBackground, at: 0)
+        // Above `backdropStage` so Metal glass samples only the static wallpaper/paper
+        // background and never CPU-renders `messageList` during scroll or tool expansion.
+        view.insertSubview(messageList, aboveSubview: backdropStage)
         // The composer is another overlay; explicitly identify the list
         // whose scroll position drives the navigation bar's edge treatment.
         setContentScrollView(messageList, for: .top)
@@ -781,7 +810,6 @@ final class ChatController: UIViewController {
             make.top.bottom.equalToSuperview()
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
         }
-        scheduleBackdropInvalidation(force: true)
     }
 
     /// Where the constraints put the list: the page, less the safe area's
@@ -872,14 +900,13 @@ final class ChatController: UIViewController {
     }
 
     deinit {
-        trailingBackdropInvalidation?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
     /// Puts the opening line between the bar and the composer, on the middle
     /// of what will be the transcript when there is one.
     private func addWelcome() {
-        backdropStage.insertSubview(welcome, aboveSubview: messageList)
+        view.insertSubview(welcome, aboveSubview: messageList)
         welcome.isHidden = true
         let centre = UILayoutGuide()
         view.addLayoutGuide(centre)
@@ -904,12 +931,10 @@ final class ChatController: UIViewController {
             guard welcome.isHidden else { return }
             welcome.isHidden = false
             welcome.play()
-            scheduleBackdropInvalidation(force: true)
         } else {
             guard !welcome.isHidden else { return }
             welcome.isHidden = true
             welcome.stop()
-            scheduleBackdropInvalidation(force: true)
         }
     }
 
@@ -925,37 +950,18 @@ final class ChatController: UIViewController {
         chatBackground.opacity = ChatBackground.opacity
         chatBackground.background = ChatBackground.current
         topBlur.background = ChatBackground.current
-        scheduleBackdropInvalidation(force: true)
-    }
-
-    private func scheduleBackdropInvalidation(force: Bool = false, minInterval: CFTimeInterval = 1.0 / 30.0) {
-        if #available(iOS 26, *) { return }
-        guard backdropStage.window != nil else { return }
-        let now = CACurrentMediaTime()
-        if force || (now - lastBackdropInvalidation) >= minInterval {
-            trailingBackdropInvalidation?.cancel()
-            trailingBackdropInvalidation = nil
-            lastBackdropInvalidation = now
+        if #unavailable(iOS 26) {
             LiquidGlass.invalidateBackdrop(for: backdropStage)
-            return
         }
-        trailingBackdropInvalidation?.cancel()
-        let stage = backdropStage
-        let work = DispatchWorkItem { [weak self, weak stage] in
-            guard let self, let stage, stage.window != nil else { return }
-            self.lastBackdropInvalidation = CACurrentMediaTime()
-            self.trailingBackdropInvalidation = nil
-            LiquidGlass.invalidateBackdrop(for: stage)
-        }
-        trailingBackdropInvalidation = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + minInterval + 0.03, execute: work)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if backdropStage.bounds.size != lastBackdropStageSize {
             lastBackdropStageSize = backdropStage.bounds.size
-            scheduleBackdropInvalidation(force: true)
+            if #unavailable(iOS 26) {
+                LiquidGlass.invalidateBackdrop(for: backdropStage)
+            }
         }
         updateWelcome()
         updateMessageListInsets()
@@ -1509,7 +1515,6 @@ final class ChatController: UIViewController {
         }
         updateMessageRuler(visible)
         showApproval(waitingApproval(in: items))
-        scheduleBackdropInvalidation(force: false, minInterval: 0.12)
     }
 
     /// Hands the list what is new. A running turn changes its last row on
@@ -1609,6 +1614,17 @@ final class ChatController: UIViewController {
         if let id = chat?.id, let sheet = modelSheet,
            presentedViewController === sheet, !sheet.isBeingDismissed {
             refreshModelSheet(sheet, for: id)
+        }
+    }
+
+    @objc private func modelParametersChanged() {
+        ensureModelSelection()
+    }
+
+    @objc private func liquidGlassAppearanceChanged() {
+        if #unavailable(iOS 26) {
+            configureMoreBarButton()
+            applyTransparencyPreferences()
         }
     }
 
@@ -1784,6 +1800,11 @@ final class ChatController: UIViewController {
                             provider: account.provider,
                             accountID: account.storeID,
                             model: model,
+                            modelParameters: ModelParameters.values(
+                                for: account.provider,
+                                storeID: account.storeID,
+                                model: model,
+                            ).wire,
                         ),
                     ) { [weak self] in
                         guard let self, self.chat?.id == id else { return }
@@ -1854,7 +1875,19 @@ extension ChatController {
     /// reader's effort and speed are kept apart (`ComposerModelPreferences`),
     /// so picking a model that lacks them does not lose them.
     private static func selection(of model: String, in account: AgentAccount) -> ComposerModelSelection {
-        ComposerModelSelection(
+        let overrides = ModelParameters.values(for: account.provider, storeID: account.storeID, model: model)
+        let supportedEfforts: [AgentReasoningEffort]
+        if let customEfforts = overrides.reasoningEfforts, !customEfforts.isEmpty {
+            supportedEfforts = AgentReasoningEffort.allCases.filter { customEfforts.contains($0) }
+        } else if overrides.reasoning == false {
+            supportedEfforts = []
+        } else {
+            supportedEfforts = AgentReasoningEffort.allCases.filter {
+                (account.reasoningEfforts?[model] ?? []).contains($0)
+            }
+        }
+        let supportedTiers = overrides.serviceTiers ?? account.serviceTiers?[model] ?? []
+        return ComposerModelSelection(
             provider: account.provider,
             storeID: account.storeID,
             model: model,
@@ -1863,10 +1896,8 @@ extension ChatController {
             // them, and narrowing them to three left a model whose entry says
             // medium and xhigh — or minimal alone — with no level at all, so
             // its pill vanished and nothing could be chosen.
-            supportedEfforts: AgentReasoningEffort.allCases.filter {
-                (account.reasoningEfforts?[model] ?? []).contains($0)
-            },
-            supportedTiers: account.serviceTiers?[model] ?? [],
+            supportedEfforts: supportedEfforts,
+            supportedTiers: supportedTiers,
         )
     }
 
@@ -2347,7 +2378,6 @@ extension ChatController: UIScrollViewDelegate {
             setComposerFaded(false)
             messageRuler.listMoved(false)
             resumeFollowingAtLatest()
-            scheduleBackdropInvalidation(force: true)
         }
     }
 
@@ -2355,7 +2385,6 @@ extension ChatController: UIScrollViewDelegate {
         setComposerFaded(false)
         messageRuler.listMoved(false)
         resumeFollowingAtLatest()
-        scheduleBackdropInvalidation(force: true)
     }
 
     /// Back at the latest message with the run still going: the list follows
@@ -2367,7 +2396,6 @@ extension ChatController: UIScrollViewDelegate {
 
     func scrollViewDidEndScrollingAnimation(_: UIScrollView) {
         setComposerFaded(false)
-        scheduleBackdropInvalidation(force: true)
     }
 
     /// What is typed fades while the list moves under it, as aimini's input bar
@@ -2400,7 +2428,6 @@ extension ChatController: UIScrollViewDelegate {
             messageRuler.setCurrent(rulerIndexAtTop())
         }
         loadEarlierHistoryIfNeeded()
-        scheduleBackdropInvalidation(force: false, minInterval: 1.0 / 60.0)
     }
 
     /// At the top of what is shown, with the conversation holding earlier

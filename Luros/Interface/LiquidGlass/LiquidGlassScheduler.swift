@@ -121,7 +121,10 @@ final class LiquidGlassScheduler {
 
     func updateDisplayLinkState() {
         pruneDead()
-        let hasActive = isAppActive && entries.contains { $0.value?.glassHostView.window != nil }
+        let hasActive = isAppActive && entries.contains {
+            guard let item = $0.value else { return false }
+            return item.glassHostView.window != nil && item.isEffectivelyVisible
+        }
         if !hasActive {
             displayLink?.isPaused = true
         }
@@ -173,7 +176,17 @@ final class LiquidGlassScheduler {
         return result
     }
 
+    /// Immediately encodes and commits one render frame synchronously on the main thread
+    /// (e.g. before hiding an underlying source button when presenting a morphing surface).
+    func renderNow() {
+        renderFrame(timestamp: CACurrentMediaTime())
+    }
+
     private func tick(_ link: CADisplayLink) {
+        renderFrame(timestamp: link.timestamp)
+    }
+
+    private func renderFrame(timestamp: CFTimeInterval) {
         guard isAppActive, let engine = LiquidGlassEngine.shared else { return }
         pruneDead()
 
@@ -187,7 +200,6 @@ final class LiquidGlassScheduler {
 
         var didRenderAny = false
         var needsContinuous = false
-        let timestamp = link.timestamp
 
         for box in entries {
             guard let renderable = box.value, renderable.isEffectivelyVisible else {

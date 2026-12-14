@@ -111,15 +111,12 @@ public enum ProviderRegistration {
                 }
             }
         }
-        // A model the endpoint's own record does not describe is read against
-        // the catalogs: a relay's `cn:deepseek-v4.1-flash` is DeepSeek's model,
-        // with its window, its ceiling and its images. An endpoint whose
-        // figures are already the catalog's changes nothing here.
-        var model = ModelResolver.resolving(
-            DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model,
-            catalogKey: catalogKey(storeID: baseStoreID),
-            parameters: parameters,
-        )
+        if let dataRoot { ModelCatalogIndex.use(dataRoot: dataRoot) }
+        let baseCatalogKey = catalogKey(storeID: baseStoreID)
+        let allowWireOverride = baseStoreID == CredentialProviderID.githubCopilot
+        var model = DeepSeekProvider.isOfficial(credentials)
+            ? DeepSeekProvider.applyingCatalog(to: resolved.model)
+            : resolved.model
         if baseStoreID == "antigravity" {
             await APIRegistry.shared.register(
                 AntigravityProvider(
@@ -142,10 +139,20 @@ public enum ProviderRegistration {
             if let projectID = discoveredProjectID ?? AntigravityOAuth.projectId(credentials) {
                 AntigravityModelCache.shared.bindProject(projectID, to: storeID, dataRoot: dataRoot)
             }
+            model = ModelResolver.resolving(model, catalogKey: baseCatalogKey, parameters: nil)
             if let live = AntigravityModelCache.shared.model(for: storeID, id: model.id, dataRoot: dataRoot) {
                 model = live.applying(to: model)
-            } else {
+            } else if AntigravityCatalogSupplement.entry(for: model.id) != nil {
                 model = AntigravityCatalogSupplement.applying(to: model)
+            } else if parameters?.followsCatalog ?? true,
+                      let inherited = ModelFamilyFallback.resolve(
+                          for: model.id,
+                          storeID: storeID,
+                          catalogKey: baseCatalogKey,
+                          dataRoot: dataRoot,
+                      )
+            {
+                model = inherited.applying(to: model, allowWireAPIOverride: false)
             }
             if let parameters {
                 model = ProviderResolver.applying(parameters, to: model)
@@ -157,6 +164,75 @@ public enum ProviderRegistration {
                 providerSlots: resolved.providerSlots,
                 authResolvers: resolved.authResolvers,
             )
+        }
+        // Precedence when resolving model capabilities & wire routing:
+        // live provider cache > bundled catalog / models.dev > same-provider
+        // family inheritance (`gpt-6.3-astra` -> `gpt-6.2-astra`) > user overrides.
+        if parameters?.followsCatalog ?? true {
+            let bundledKnown = baseCatalogKey.flatMap { ModelsCatalog.model(provider: $0, id: model.id) } != nil
+            if let live = ProviderModelCache.shared.model(for: storeID, id: model.id, dataRoot: dataRoot) {
+                model = live.applying(to: model, allowWireAPIOverride: allowWireOverride)
+                if !bundledKnown, (model.compat == nil || model.thinkingLevelMap == nil),
+                   let inherited = ModelFamilyFallback.resolve(
+                       for: model.id,
+                       storeID: storeID,
+                       catalogKey: baseCatalogKey,
+                       dataRoot: dataRoot,
+                   )
+                {
+                    if model.compat == nil, let compat = inherited.compat {
+                        model.compat = compat
+                    }
+                    if model.thinkingLevelMap == nil, let map = inherited.thinkingLevelMap {
+                        model.thinkingLevelMap = map
+                    }
+                }
+            } else if ModelResolver.entry(for: model.id, catalogKey: baseCatalogKey) != nil {
+                model = ModelResolver.resolving(model, catalogKey: baseCatalogKey, parameters: nil)
+                if !bundledKnown, (model.compat == nil || model.thinkingLevelMap == nil || allowWireOverride),
+                   let inherited = ModelFamilyFallback.resolve(
+                       for: model.id,
+                       storeID: storeID,
+                       catalogKey: baseCatalogKey,
+                       dataRoot: dataRoot,
+                   )
+                {
+                    if model.compat == nil, let compat = inherited.compat {
+                        model.compat = compat
+                    }
+                    if model.thinkingLevelMap == nil, let map = inherited.thinkingLevelMap {
+                        model.thinkingLevelMap = map
+                    }
+                    if allowWireOverride, let wire = inherited.wireAPI, !wire.isEmpty {
+                        model.api = wire
+                    }
+                }
+            } else if !bundledKnown,
+                      let inherited = ModelFamilyFallback.resolve(
+                          for: model.id,
+                          storeID: storeID,
+                          catalogKey: baseCatalogKey,
+                          dataRoot: dataRoot,
+                      )
+            {
+                model = inherited.applying(to: model, allowWireAPIOverride: allowWireOverride)
+            }
+        }
+        if let parameters {
+            model = ProviderResolver.applying(parameters, to: model)
+        }
+        if CredentialProviderID.isOpenAICompatible(baseStoreID) {
+            if model.api == "openai-responses" {
+                await APIRegistry.shared.register(
+                    OpenAIResponsesProvider(defaultAPIKey: credentials.access),
+                    scope: model.provider,
+                )
+            } else if model.api == "anthropic-messages" {
+                await APIRegistry.shared.register(
+                    AnthropicProvider(defaultAPIKey: credentials.access),
+                    scope: model.provider,
+                )
+            }
         }
         // Nobody promised a hand-entered endpoint takes OpenAI's `developer`
         // role, and a reasoning model sends its system prompt under it: the

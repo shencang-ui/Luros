@@ -150,6 +150,11 @@ final class DefaultModelsController: TableController {
                             provider: account.provider,
                             accountID: account.storeID,
                             model: model,
+                            modelParameters: ModelParameters.values(
+                                for: account.provider,
+                                storeID: account.storeID,
+                                model: model,
+                            ).wire,
                         ),
                     ) { [weak self] in
                         Preferences.DefaultModels.save(

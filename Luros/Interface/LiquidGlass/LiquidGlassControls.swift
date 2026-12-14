@@ -451,6 +451,7 @@ open class LiquidGlassSlider: UIControl {
 
     private let trackView = UIView()
     private let fillTrackView = UIView()
+    private let classicThumbView = UIView()
     private var isDraggingThumb = false
 
     public override init(frame: CGRect) {
@@ -491,6 +492,34 @@ open class LiquidGlassSlider: UIControl {
         thumbGlassView.captureScale = 1.0
         thumbGlassView.backdropSourceView = self
         addSubview(thumbGlassView)
+
+        classicThumbView.isUserInteractionEnabled = false
+        classicThumbView.backgroundColor = .white
+        classicThumbView.layer.cornerRadius = 14
+        classicThumbView.layer.shadowColor = UIColor.black.cgColor
+        classicThumbView.layer.shadowOpacity = 0.16
+        classicThumbView.layer.shadowRadius = 4
+        classicThumbView.layer.shadowOffset = CGSize(width: 0, height: 2)
+        addSubview(classicThumbView)
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(updateAppearanceMode),
+            name: LiquidGlassAppearance.changed,
+            object: nil
+        )
+        updateAppearanceMode()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func updateAppearanceMode() {
+        let enabled = LiquidGlassAppearance.isEnabled
+        thumbGlassView.isHidden = !enabled
+        classicThumbView.isHidden = enabled
+        setNeedsLayout()
     }
 
     open override var intrinsicContentSize: CGSize {
@@ -553,9 +582,10 @@ open class LiquidGlassSlider: UIControl {
     }
 
     private func layoutThumbAndTrack() {
-        let trackHeight: CGFloat = 7
-        let thumbW: CGFloat = 38
-        let thumbH: CGFloat = 24
+        let glassEnabled = LiquidGlassAppearance.isEnabled
+        let trackHeight: CGFloat = glassEnabled ? 7 : 4
+        let thumbW: CGFloat = glassEnabled ? 38 : 28
+        let thumbH: CGFloat = glassEnabled ? 24 : 28
         let usableWidth = max(1, bounds.width - thumbW)
         let thumbX = normalizedProgress * usableWidth
 
@@ -576,16 +606,19 @@ open class LiquidGlassSlider: UIControl {
         )
         let fillChanged = fillTrackView.frame != newFillFrame
         fillTrackView.frame = newFillFrame
-        if fillChanged, window != nil {
+        if glassEnabled, fillChanged, window != nil {
             LiquidGlass.invalidateBackdrop(for: self)
         }
 
-        thumbGlassView.frame = CGRect(
+        let thumbFrame = CGRect(
             x: thumbX,
             y: bounds.midY - thumbH * 0.5,
             width: thumbW,
             height: thumbH
         )
+        thumbGlassView.frame = thumbFrame
+        classicThumbView.frame = thumbFrame
+        classicThumbView.layer.cornerRadius = thumbH * 0.5
     }
 
     open override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -631,6 +664,10 @@ open class LiquidGlassSlider: UIControl {
     }
 
     private func animateThumbExpansion(expanded: Bool) {
+        guard LiquidGlassAppearance.isEnabled else {
+            thumbGlassView.transform = .identity
+            return
+        }
         UIView.animate(
             withDuration: expanded ? 0.2 : 0.38,
             delay: 0,
@@ -663,7 +700,17 @@ public enum LurosSwitch {
         if #available(iOS 26, *) {
             return UISwitch()
         }
-        return LiquidGlassSwitch()
+        return LiquidGlassAppearance.isEnabled ? LiquidGlassSwitch() : UISwitch()
+    }
+
+    public static func reuse(_ existing: UIView?) -> UIControl & LurosToggleControl {
+        if #available(iOS 26, *) {
+            return (existing as? UISwitch) ?? UISwitch()
+        }
+        if LiquidGlassAppearance.isEnabled {
+            return (existing as? LiquidGlassSwitch) ?? LiquidGlassSwitch()
+        }
+        return (existing as? UISwitch) ?? UISwitch()
     }
 }
 
@@ -768,7 +815,27 @@ open class LiquidGlassSwitch: UIControl, LurosToggleControl {
         restingThumbView.layer.shadowOffset = CGSize(width: 0, height: 1.5)
         thumbContainer.addSubview(restingThumbView)
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(updateGlassMode),
+            name: LiquidGlassAppearance.changed,
+            object: nil
+        )
+        updateGlassMode()
         applyVisualState(animated: false)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func updateGlassMode() {
+        let enabled = LiquidGlassAppearance.isEnabled
+        glassThumbView.isHidden = !enabled
+        restingThumbView.alpha = enabled ? 0.88 : 1.0
+        if !enabled {
+            thumbContainer.transform = .identity
+        }
     }
 
     open override var intrinsicContentSize: CGSize {
@@ -819,7 +886,7 @@ open class LiquidGlassSwitch: UIControl, LurosToggleControl {
 
         layoutThumb()
         updateTrackColor()
-        if window != nil {
+        if self.window != nil, LiquidGlassAppearance.isEnabled {
             LiquidGlass.invalidateBackdrop(for: refractionStage)
         }
     }
@@ -875,7 +942,7 @@ open class LiquidGlassSwitch: UIControl, LurosToggleControl {
         let apply = {
             self.updateTrackColor()
             self.layoutThumb()
-            if self.window != nil {
+            if self.window != nil, LiquidGlassAppearance.isEnabled {
                 LiquidGlass.invalidateBackdrop(for: self.refractionStage)
             }
         }
@@ -896,13 +963,18 @@ open class LiquidGlassSwitch: UIControl, LurosToggleControl {
 
     private func setExpanded(_ expanded: Bool) {
         let apply = {
-            if expanded && !UIAccessibility.isReduceMotionEnabled {
+            let allowExpand = LiquidGlassAppearance.isEnabled && !UIAccessibility.isReduceMotionEnabled
+            if expanded && allowExpand {
                 self.thumbContainer.transform = CGAffineTransform(scaleX: 1.24, y: 1.32)
             } else {
                 self.thumbContainer.transform = .identity
             }
-            self.restingThumbView.alpha = expanded ? 0.08 : 0.88
-            self.glassThumbView.alpha = expanded ? 1.0 : 0.55
+            if LiquidGlassAppearance.isEnabled {
+                self.restingThumbView.alpha = expanded ? 0.08 : 0.88
+                self.glassThumbView.alpha = expanded ? 1.0 : 0.55
+            } else {
+                self.restingThumbView.alpha = 1.0
+            }
         }
         if UIAccessibility.isReduceMotionEnabled {
             apply()
@@ -933,7 +1005,7 @@ open class LiquidGlassSwitch: UIControl, LurosToggleControl {
         previewOn = _isOn
         haptic.prepare()
         setExpanded(true)
-        if window != nil {
+        if self.window != nil, LiquidGlassAppearance.isEnabled {
             LiquidGlass.invalidateBackdrop(for: refractionStage)
         }
         return true

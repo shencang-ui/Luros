@@ -12,7 +12,6 @@ final class LiquidGlassEngine {
     let downsamplePipeline: MTLRenderPipelineState
     let upsamplePipeline: MTLRenderPipelineState
     let liquidGlassPipeline: MTLRenderPipelineState
-    let variableBlurPipeline: MTLRenderPipelineState
 
     private init?() {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -31,8 +30,7 @@ final class LiquidGlassEngine {
         guard let vertexFn = library.makeFunction(name: "lg_fullscreen_vertex"),
               let downsampleFn = library.makeFunction(name: "lg_kawase_downsample"),
               let upsampleFn = library.makeFunction(name: "lg_kawase_upsample"),
-              let glassFn = library.makeFunction(name: "lg_liquid_glass_fragment"),
-              let variableBlurFn = library.makeFunction(name: "lg_variable_blur_fragment") else {
+              let glassFn = library.makeFunction(name: "lg_liquid_glass_fragment") else {
             NSLog("[LiquidGlass] Missing shader entry point(s)")
             return nil
         }
@@ -52,12 +50,6 @@ final class LiquidGlassEngine {
             glassDesc.fragmentFunction = glassFn
             glassDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
             self.liquidGlassPipeline = try device.makeRenderPipelineState(descriptor: glassDesc)
-
-            let varBlurDesc = MTLRenderPipelineDescriptor()
-            varBlurDesc.vertexFunction = vertexFn
-            varBlurDesc.fragmentFunction = variableBlurFn
-            varBlurDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
-            self.variableBlurPipeline = try device.makeRenderPipelineState(descriptor: varBlurDesc)
         } catch {
             NSLog("[LiquidGlass] Failed to create render pipeline states: %@", String(describing: error))
             return nil
@@ -172,40 +164,6 @@ final class LiquidGlassEngine {
             encoder.setFragmentTexture(blurA, index: 1)
             encoder.setFragmentTexture(blurB, index: 2)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<LiquidGlassUniforms>.stride, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
-        }
-
-        commandBuffer.present(drawable)
-    }
-
-    /// Encodes a progressive vertical variable blur pass into `metalLayer`'s next drawable.
-    func encodeVariableBlur(
-        into metalLayer: CAMetalLayer,
-        blurLight: MTLTexture,
-        blurMedium: MTLTexture,
-        blurHeavy: MTLTexture,
-        uniforms: inout VariableBlurUniforms,
-        commandBuffer: MTLCommandBuffer
-    ) {
-        guard metalLayer.drawableSize.width >= 2,
-              metalLayer.drawableSize.height >= 2,
-              let drawable = metalLayer.nextDrawable() else {
-            return
-        }
-
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.colorAttachments[0].storeAction = .store
-
-        if let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) {
-            encoder.setRenderPipelineState(variableBlurPipeline)
-            encoder.setFragmentTexture(blurLight, index: 0)
-            encoder.setFragmentTexture(blurMedium, index: 1)
-            encoder.setFragmentTexture(blurHeavy, index: 2)
-            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<VariableBlurUniforms>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
         }

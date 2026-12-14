@@ -8,6 +8,7 @@ final class ComposerMentionMenu: UIView {
     private var glassEffectView: UIVisualEffectView?
     private var liquidGlassView: LiquidGlassView?
     private let contentHost: UIView
+    private var appearanceObserver: NSObjectProtocol?
     private(set) var state: ComposerMentionState = .idle
 
     var onPick: ((String) -> Void)?
@@ -21,6 +22,7 @@ final class ComposerMentionMenu: UIView {
     private let rowHeight: CGFloat = 36
 
     override init(frame: CGRect) {
+        let host = UIView()
         if #available(iOS 26, *) {
             let effect = UIVisualEffectView(effect: UIGlassEffect())
             effect.layer.cornerRadius = ComposerMetrics.Radius.lg
@@ -34,19 +36,33 @@ final class ComposerMentionMenu: UIView {
                 shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.lg, continuous: true),
                 isInteractive: false
             )
+            liquidGlass.isUserInteractionEnabled = false
             liquidGlass.captureScale = 1.0
             LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.16) }
             liquidGlassView = liquidGlass
-            contentHost = liquidGlass.contentView
+            contentHost = host
         }
         super.init(frame: frame)
 
-        backgroundColor = .clear
-        clipsToBounds = false
+        layer.cornerRadius = ComposerMetrics.Radius.lg
+        layer.cornerCurve = .continuous
         if let glassEffectView {
+            backgroundColor = .clear
+            clipsToBounds = false
             addSubview(glassEffectView)
         } else if let liquidGlassView {
             addSubview(liquidGlassView)
+            addSubview(contentHost)
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyGlassAppearance()
+                }
+            }
+            applyGlassAppearance()
         }
 
         tableView.dataSource = self
@@ -63,6 +79,33 @@ final class ComposerMentionMenu: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("Use init(frame:)")
+    }
+
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyGlassAppearance()
+    }
+
+    private func applyGlassAppearance() {
+        guard #unavailable(iOS 26) else { return }
+        let useGlass = LiquidGlassAppearance.isEnabled
+        liquidGlassView?.isHidden = !useGlass
+        if useGlass {
+            backgroundColor = .clear
+            layer.borderWidth = 0
+            clipsToBounds = false
+        } else {
+            backgroundColor = .secondarySystemGroupedBackground
+            layer.borderWidth = 1 / UIScreen.main.scale
+            layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+            clipsToBounds = true
+        }
     }
 
     func show(_ state: ComposerMentionState) {
@@ -110,6 +153,9 @@ final class ComposerMentionMenu: UIView {
         super.layoutSubviews()
         glassEffectView?.frame = bounds
         liquidGlassView?.frame = bounds
+        if glassEffectView == nil {
+            contentHost.frame = bounds
+        }
         tableView.frame = contentHost.bounds.insetBy(dx: 0, dy: ComposerMetrics.Spacing.xs)
     }
 }

@@ -15,6 +15,7 @@ final class ComposerGiantButton: UIButton {
     private var liquidGlassView: LiquidGlassView?
     private let contentContainer: UIView
     private let labelView = UILabel()
+    private var appearanceObserver: NSObjectProtocol?
     @objc dynamic var actionBlock: () -> Void = {}
 
     weak var backdropSourceView: UIView? {
@@ -24,6 +25,8 @@ final class ComposerGiantButton: UIButton {
     }
 
     init(title: String, icon: String) {
+        let overlay = UIView()
+        overlay.isUserInteractionEnabled = false
         if #available(iOS 26, *) {
             let effect = UIVisualEffectView(effect: UIGlassEffect())
             effect.clipsToBounds = true
@@ -33,6 +36,13 @@ final class ComposerGiantButton: UIButton {
             backgroundView = effect
             contentContainer = effect.contentView
         } else {
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            effect.clipsToBounds = true
+            effect.layer.cornerRadius = 16
+            effect.layer.cornerCurve = .continuous
+            effect.isUserInteractionEnabled = false
+            backgroundView = effect
+
             let liquidGlass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.14)),
                 shape: .roundedRect(cornerRadius: 16, continuous: true),
@@ -42,14 +52,26 @@ final class ComposerGiantButton: UIButton {
             liquidGlass.captureScale = 1.0
             LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.control(shadowOpacity: 0.14) }
             liquidGlassView = liquidGlass
-            contentContainer = liquidGlass.contentView
+            contentContainer = overlay
         }
         super.init(frame: .zero)
         clipsToBounds = false
         if let backgroundView {
             addSubview(backgroundView)
-        } else if let liquidGlassView {
+        }
+        if let liquidGlassView {
             addSubview(liquidGlassView)
+            addSubview(contentContainer)
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyGlassAppearance()
+                }
+            }
+            applyGlassAppearance()
         }
         iconView.contentMode = .scaleAspectFit
         iconView.tintColor = .label.withAlphaComponent(0.75)
@@ -74,14 +96,27 @@ final class ComposerGiantButton: UIButton {
         fatalError("Use init(title:icon:)")
     }
 
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    private func applyGlassAppearance() {
+        guard #unavailable(iOS 26) else { return }
+        let useGlass = LiquidGlassAppearance.isEnabled
+        liquidGlassView?.isHidden = !useGlass
+        backgroundView?.isHidden = useGlass
+    }
+
     @objc dynamic private func onTapped() {
         actionBlock()
     }
 
     override var isHighlighted: Bool {
         didSet {
-            contentContainer.alpha = isHighlighted ? 0.45 : 1
-            if let liquidGlassView {
+            if let liquidGlassView, LiquidGlassAppearance.isEnabled {
+                contentContainer.alpha = isHighlighted ? 0.45 : 1
                 let target: CGAffineTransform = (isHighlighted && !UIAccessibility.isReduceMotionEnabled)
                     ? CGAffineTransform(scaleX: 1.045, y: 1.045)
                     : .identity
@@ -94,6 +129,9 @@ final class ComposerGiantButton: UIButton {
                 ) {
                     liquidGlassView.transform = target
                 }
+            } else {
+                liquidGlassView?.transform = .identity
+                contentContainer.alpha = isHighlighted ? 0.4 : 1
             }
         }
     }
@@ -102,6 +140,9 @@ final class ComposerGiantButton: UIButton {
         super.layoutSubviews()
         backgroundView?.frame = bounds
         liquidGlassView?.frame = bounds
+        if backgroundView == nil || liquidGlassView != nil {
+            contentContainer.frame = bounds
+        }
         // The caption is on the glass with the icon now, so the tile's height
         // is the button's whole height: the icon sits in what the caption
         // leaves over it.

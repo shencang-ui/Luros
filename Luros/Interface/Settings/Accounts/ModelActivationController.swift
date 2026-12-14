@@ -24,13 +24,36 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         let available = account.models ?? []
         let enabled = EnabledModels.ids(for: account.provider, storeID: account.storeID)
         custom = Set(EnabledModels.customIDs(for: account.provider, storeID: account.storeID))
-        hidden = account.isAPIKeyAccount ? EnabledModels.hiddenIDs(for: account.provider, storeID: account.storeID) : []
-        selected = account.isAPIKeyAccount ? enabled.subtracting(hidden) : enabled.intersection(available)
-        models = account.isAPIKeyAccount
-            ? Array(Set(available).union(custom).union(selected).subtracting(hidden)).sorted()
-            : available
+        hidden = EnabledModels.hiddenIDs(for: account.provider, storeID: account.storeID)
+        selected = enabled.subtracting(hidden)
+        models = Self.mergedModels(
+            listed: available,
+            custom: custom,
+            selected: selected,
+            hidden: hidden,
+            sortListed: account.isAPIKeyAccount,
+        )
         shown = models
         super.init(style: .insetGrouped)
+    }
+
+    private static func mergedModels(
+        listed: [String],
+        custom: Set<String>,
+        selected: Set<String>,
+        hidden: Set<String>,
+        sortListed: Bool,
+    ) -> [String] {
+        let base = sortListed ? Array(Set(listed)).sorted() : listed
+        var seen: Set<String> = []
+        var merged: [String] = []
+        for id in base where !hidden.contains(id) && seen.insert(id).inserted {
+            merged.append(id)
+        }
+        for id in custom.union(selected).subtracting(hidden).sorted() where seen.insert(id).inserted {
+            merged.append(id)
+        }
+        return merged
     }
 
     @available(*, unavailable)
@@ -55,16 +78,12 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         )
         fetch.accessibilityLabel = String(localized: "Refresh Models")
         fetchItem = fetch
-        if usesAPIKey {
-            let add = UIBarButtonItem(
-                image: UIImage(systemName: "plus"),
-                primaryAction: UIAction { [weak self] _ in self?.addCustomModel() },
-            )
-            add.accessibilityLabel = String(localized: "Add Custom Model")
-            navigationItem.rightBarButtonItems = [save, add, fetch]
-        } else {
-            navigationItem.rightBarButtonItems = [save, fetch]
-        }
+        let add = UIBarButtonItem(
+            image: UIImage(systemName: "plus"),
+            primaryAction: UIAction { [weak self] _ in self?.addCustomModel() },
+        )
+        add.accessibilityLabel = String(localized: "Add Custom Model")
+        navigationItem.rightBarButtonItems = [save, add, fetch]
         search.searchResultsUpdater = self
         search.obscuresBackgroundDuringPresentation = false
         search.searchBar.placeholder = String(localized: "Search Models")
@@ -92,7 +111,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             self.map { AccountNames.groupTitle(for: $0.account, among: [$0.account]) }
         }
         dataSource.footerTitle = { _ in String(localized: "Choose the models to show in the chat model picker. You can change this later in Model Providers.") }
-        dataSource.allowsEditing = usesAPIKey
+        dataSource.allowsEditing = true
         dataSource.update([(0, shown.map { ModelRow(id: $0, selected: selected.contains($0)) })], reconfigure: true)
     }
 
@@ -128,11 +147,22 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                     updateSearchResults(for: search)
                     return
                 }
-                models = Array(Set(fetched).union(custom).union(selected).subtracting(hidden)).sorted()
+                models = Self.mergedModels(
+                    listed: fetched,
+                    custom: custom,
+                    selected: selected,
+                    hidden: hidden,
+                    sortListed: usesAPIKey,
+                )
                 updateSearchResults(for: search)
             } catch {
                 guard !Task.isCancelled else { return }
-                navigationItem.prompt = String(localized: "Unable to Fetch Models")
+                let detail = error.readableMessage
+                if let range = detail.range(of: #"HTTP \d{3}"#, options: .regularExpression) {
+                    navigationItem.prompt = String(localized: "Unable to Fetch Models") + " · " + detail[range]
+                } else {
+                    navigationItem.prompt = String(localized: "Unable to Fetch Models")
+                }
                 updateSearchResults(for: search)
             }
         }
@@ -161,7 +191,11 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
 
     @objc dynamic func updateSearchResults(for searchController: UISearchController) {
         let query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        shown = models.filter { query.isEmpty || $0.localizedStandardContains(query) }
+        shown = models.filter {
+            query.isEmpty
+                || $0.localizedStandardContains(query)
+                || account.displayName(for: $0).localizedStandardContains(query)
+        }
         updateRows()
     }
 
@@ -196,7 +230,7 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
         _: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath,
     ) -> UISwipeActionsConfiguration? {
-        guard usesAPIKey, !saving, let model = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        guard !saving, let model = dataSource.itemIdentifier(for: indexPath) else { return nil }
         let delete = UIContextualAction(
             style: .destructive,
             title: String(localized: "Delete"),
@@ -233,7 +267,15 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
             }
             custom.insert(id)
             hidden.remove(id)
-            models = Array(Set(models + [id])).sorted()
+            if !models.contains(id) {
+                models = Self.mergedModels(
+                    listed: models,
+                    custom: custom,
+                    selected: selected,
+                    hidden: hidden,
+                    sortListed: usesAPIKey,
+                )
+            }
             selected.insert(id)
             updateSearchResults(for: search)
         }

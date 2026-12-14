@@ -101,13 +101,3 @@ struct LiquidGlassUniforms {
         }
     }
 }
-
-/// Uniform buffer passed to `lg_variable_blur_fragment` (48 bytes matching MSL).
-struct VariableBlurUniforms {
-    /// `xy` = origin UV inside shared backdrop texture, `zw` = UV size of the top blur strip.
-    var uvRect: SIMD4<Float>
-    /// `rgb` = sRGB tint color, `a` = max tint weight (0.0...1.0).
-    var tintColor: SIMD4<Float>
-    /// `x` = normalized y where alpha feather begins (0...1), `y` = darkModeHint (0 or 1), `z` = imageMode (0 or 1), `w` = reserved.
-    var params: SIMD4<Float>
-}

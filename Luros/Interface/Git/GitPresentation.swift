@@ -28,7 +28,7 @@ extension UIConfigurationTextAttributesTransformer {
 final class GitGlassBackground: UIView {
     private var effectView: UIVisualEffectView?
     private var liquidGlassView: LiquidGlassView?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     weak var backdropSourceView: UIView? {
         didSet {
@@ -52,6 +52,17 @@ final class GitGlassBackground: UIView {
             effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
             effectView = effect
         } else {
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+            effect.isUserInteractionEnabled = false
+            if let cornerRadius {
+                effect.layer.cornerRadius = cornerRadius
+                effect.layer.cornerCurve = .continuous
+                effect.clipsToBounds = true
+            }
+            addSubview(effect)
+            effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
+            effectView = effect
+
             let glass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.sheet()),
                 shape: .roundedRect(cornerRadius: cornerRadius ?? 28, continuous: true),
@@ -64,23 +75,36 @@ final class GitGlassBackground: UIView {
             glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
             liquidGlassView = glass
         }
-        observer = NotificationCenter.default.addObserver(
-            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            self?.applySurfaceAppearance()
-        }
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                self?.applySurfaceAppearance()
+            },
+            NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applySurfaceAppearance()
+                }
+            },
+        ]
         applySurfaceAppearance()
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil, let liquidGlassView else { return }
+        guard window != nil, let liquidGlassView, LiquidGlassAppearance.isEnabled else { return }
         if let explicit = backdropSourceView {
             liquidGlassView.backdropSourceView = explicit
         } else {
@@ -99,16 +123,32 @@ final class GitGlassBackground: UIView {
 
     @objc private dynamic func applySurfaceAppearance() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        if let effectView {
-            if reduceTransparency {
-                effectView.effect = nil
-                effectView.backgroundColor = .systemBackground
-            } else {
-                effectView.backgroundColor = .clear
-                if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *) {
+            if let effectView {
+                if reduceTransparency {
+                    effectView.effect = nil
+                    effectView.backgroundColor = .systemBackground
+                } else {
+                    effectView.backgroundColor = .clear
                     effectView.effect = UIGlassEffect(style: .regular)
                 }
             }
+            return
+        }
+
+        let useGlass = !reduceTransparency && LiquidGlassAppearance.isEnabled
+        liquidGlassView?.isHidden = !useGlass
+        guard let effectView else { return }
+        if reduceTransparency {
+            effectView.isHidden = false
+            effectView.effect = nil
+            effectView.backgroundColor = .systemBackground
+        } else if useGlass {
+            effectView.isHidden = true
+        } else {
+            effectView.isHidden = false
+            effectView.backgroundColor = .clear
+            effectView.effect = UIBlurEffect(style: .systemThickMaterial)
         }
     }
 
@@ -132,18 +172,24 @@ enum GitGlassButton {
     @MainActor
     static func icon(_ symbol: String, pointSize: CGFloat = 17, label: String) -> UIButton {
         var configuration: UIButton.Configuration
+        let useMetalGlass: Bool
         if #available(iOS 26.0, *) {
             configuration = .glass()
-        } else {
+            useMetalGlass = false
+        } else if LiquidGlassAppearance.isEnabled {
             configuration = .plain()
             configuration.background.backgroundColor = .clear
+            useMetalGlass = true
+        } else {
+            configuration = Self.configuration(prominent: false)
+            useMetalGlass = false
         }
         configuration.image = GitIcon.image(symbol, pointSize: pointSize)
         configuration.cornerStyle = .capsule
         configuration.baseForegroundColor = GitTheme.onSurface
         let button = HitExpandedButton(configuration: configuration)
         button.accessibilityLabel = label
-        if #unavailable(iOS 26.0) {
+        if useMetalGlass {
             let glass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.14)),
                 shape: .circle,
@@ -169,11 +215,17 @@ enum GitGlassButton {
         destructive: Bool = false,
     ) -> UIButton {
         var configuration: UIButton.Configuration
+        let useMetalGlass: Bool
         if #available(iOS 26.0, *) {
             configuration = prominent ? .prominentGlass() : .glass()
-        } else {
+            useMetalGlass = false
+        } else if LiquidGlassAppearance.isEnabled {
             configuration = .plain()
             configuration.background.backgroundColor = .clear
+            useMetalGlass = true
+        } else {
+            configuration = Self.configuration(prominent: prominent)
+            useMetalGlass = false
         }
         configuration.title = title
         configuration.image = symbol.flatMap { GitIcon.image($0, pointSize: 16) }
@@ -185,7 +237,7 @@ enum GitGlassButton {
         let button = UIButton(configuration: configuration)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.8
-        if #unavailable(iOS 26.0) {
+        if useMetalGlass {
             @MainActor func configForButton() -> LiquidGlassConfiguration {
                 if prominent {
                     return LiquidGlassPreset.tinted(GitTheme.primary, intensity: 0.42, shadowOpacity: 0.10)
@@ -396,17 +448,23 @@ class GitBottomSheetController: UIViewController {
                 $0.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             }
             var closeConfiguration: UIButton.Configuration
+            let useMetalCloseGlass: Bool
             if #available(iOS 26.0, *) {
                 closeConfiguration = .glass()
-            } else {
+                useMetalCloseGlass = false
+            } else if LiquidGlassAppearance.isEnabled {
                 closeConfiguration = .plain()
                 closeConfiguration.background.backgroundColor = .clear
+                useMetalCloseGlass = true
+            } else {
+                closeConfiguration = GitGlassButton.configuration(prominent: false)
+                useMetalCloseGlass = false
             }
             closeConfiguration.image = GitIcon.image(GitIcon.Name.close, pointSize: 14)
             closeConfiguration.cornerStyle = .capsule
             let close = UIButton(configuration: closeConfiguration)
             close.accessibilityLabel = String(localized: "Close")
-            if #unavailable(iOS 26.0) {
+            if useMetalCloseGlass {
                 let glass = LiquidGlassView(
                     style: .custom(LiquidGlassPreset.control(shadowOpacity: 0.12)),
                     shape: .circle,

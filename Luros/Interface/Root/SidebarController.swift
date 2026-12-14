@@ -83,32 +83,37 @@ final class SidebarController: UIViewController {
     private var glassTabs: LiquidGlassSegmentedControl?
 
     private lazy var tabs: UIView = {
-        if #available(iOS 26, *) {
-            let control = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) })
-            control.selectedSegmentIndex = Page.sessions.rawValue
-            // The picked page is a pane of the drawer's glass, not a white pill
-            // laid on it: a faint tint of the text's own colour, so the wallpaper
-            // behind the sidebar reads through the selection as well.
-            control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
-            control.addAction(
-                UIAction { [weak self, weak control] _ in
-                    guard let self, let control else { return }
-                    page = Page(rawValue: control.selectedSegmentIndex) ?? .sessions
-                },
-                for: .valueChanged,
-            )
-            nativeTabs = control
-            return control
+        let host = UIView()
+        let control = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) })
+        control.selectedSegmentIndex = Page.sessions.rawValue
+        // The picked page is a pane of the drawer's glass, not a white pill
+        // laid on it: a faint tint of the text's own colour, so the wallpaper
+        // behind the sidebar reads through the selection as well.
+        control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
+        control.addAction(
+            UIAction { [weak self, weak control] _ in
+                guard let self, let control else { return }
+                page = Page(rawValue: control.selectedSegmentIndex) ?? .sessions
+            },
+            for: .valueChanged,
+        )
+        host.addSubview(control)
+        control.snp.makeConstraints { $0.edges.equalToSuperview() }
+        nativeTabs = control
+
+        if #unavailable(iOS 26) {
+            let segmented = LiquidGlassSegmentedControl(titles: Page.allCases.map { String(localized: $0.title) })
+            segmented.backdropSourceView = backdropStage
+            segmented.backdropCaptureMethod = .drawHierarchy
+            segmented.select(Page.sessions.rawValue, animated: false)
+            segmented.onSelect = { [weak self] index in
+                self?.page = Page(rawValue: index) ?? .sessions
+            }
+            host.addSubview(segmented)
+            segmented.snp.makeConstraints { $0.edges.equalToSuperview() }
+            glassTabs = segmented
         }
-        let segmented = LiquidGlassSegmentedControl(titles: Page.allCases.map { String(localized: $0.title) })
-        segmented.backdropSourceView = backdropStage
-        segmented.backdropCaptureMethod = .drawHierarchy
-        segmented.select(Page.sessions.rawValue, animated: false)
-        segmented.onSelect = { [weak self] index in
-            self?.page = Page(rawValue: index) ?? .sessions
-        }
-        glassTabs = segmented
-        return segmented
+        return host
     }()
 
     /// Where a page is put; the other two stay loaded behind it, keeping
@@ -242,6 +247,13 @@ final class SidebarController: UIViewController {
             name: .lurosProjectsChanged,
             object: nil,
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(liquidGlassAppearanceChanged),
+            name: LiquidGlassAppearance.changed,
+            object: nil,
+        )
+        updateTabsMode()
         applyPage()
         Task { await refreshProjects() }
     }
@@ -271,8 +283,30 @@ final class SidebarController: UIViewController {
         }
     }
 
+    @objc private dynamic func liquidGlassAppearanceChanged() {
+        updateTabsMode()
+        invalidateBackdrop()
+    }
+
+    private func updateTabsMode() {
+        if #available(iOS 26, *) {
+            nativeTabs?.isHidden = false
+            glassTabs?.isHidden = true
+            return
+        }
+        let useGlass = LiquidGlassAppearance.isEnabled
+        glassTabs?.isHidden = !useGlass
+        nativeTabs?.isHidden = useGlass
+        if useGlass {
+            glassTabs?.select(page.rawValue, animated: false)
+        } else {
+            nativeTabs?.selectedSegmentIndex = page.rawValue
+        }
+    }
+
     func invalidateBackdrop() {
         if #available(iOS 26, *) { return }
+        guard LiquidGlassAppearance.isEnabled else { return }
         LiquidGlass.invalidateBackdrop(for: backdropStage)
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }

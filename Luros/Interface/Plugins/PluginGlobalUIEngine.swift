@@ -1193,6 +1193,7 @@ private final class PluginOverlayWidgetView: UIView {
     private var blurBackdrop: UIVisualEffectView?
     private var glassBackdrop: LiquidGlassView?
     private let backdropContent: UIView
+    private var appearanceObserver: NSObjectProtocol?
     private let ring = ProgressRing()
     private let iconView = UIImageView()
     private let label = UILabel()
@@ -1205,12 +1206,14 @@ private final class PluginOverlayWidgetView: UIView {
         self.item = item
         self.onMove = onMove
         self.onTap = onTap
+        let host = UIView()
+        let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        effect.clipsToBounds = true
+        effect.layer.cornerCurve = .continuous
+        effect.layer.borderWidth = 1.0 / UIScreen.main.scale
+        blurBackdrop = effect
+
         if #available(iOS 26, *) {
-            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
-            effect.clipsToBounds = true
-            effect.layer.cornerCurve = .continuous
-            effect.layer.borderWidth = 1.0 / UIScreen.main.scale
-            blurBackdrop = effect
             backdropContent = effect.contentView
         } else {
             let glass = LiquidGlassView(
@@ -1218,23 +1221,30 @@ private final class PluginOverlayWidgetView: UIView {
                 shape: .capsule,
                 isInteractive: false
             )
+            glass.isUserInteractionEnabled = false
             glass.captureScale = 1.0
             glassBackdrop = glass
-            backdropContent = glass.contentView
+            backdropContent = host
         }
         super.init(frame: .zero)
         clipsToBounds = false
 
-        if let blurBackdrop {
-            layer.shadowColor = UIColor.black.cgColor
-            layer.shadowOpacity = 0.16
-            layer.shadowRadius = 8
-            layer.shadowOffset = CGSize(width: 0, height: 3)
-            addSubview(blurBackdrop)
-        } else if let glassBackdrop {
+        addSubview(effect)
+        if let glassBackdrop {
             LiquidGlassPreset.bind(glassBackdrop) { LiquidGlassPreset.control(shadowOpacity: 0.16) }
             addSubview(glassBackdrop)
+            addSubview(host)
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyBackdropAppearance()
+                }
+            }
         }
+        applyBackdropAppearance()
 
         ring.isUserInteractionEnabled = false
         backdropContent.addSubview(ring)
@@ -1262,8 +1272,30 @@ private final class PluginOverlayWidgetView: UIView {
     }
 
     deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
         webView?.delegate = nil
         webView?.stopLoading()
+    }
+
+    private func applyBackdropAppearance() {
+        let useGlass: Bool
+        if #available(iOS 26, *) {
+            useGlass = false
+        } else {
+            useGlass = glassBackdrop != nil && LiquidGlassAppearance.isEnabled
+        }
+        glassBackdrop?.isHidden = !useGlass
+        blurBackdrop?.isHidden = useGlass
+        if useGlass {
+            layer.shadowOpacity = 0
+        } else {
+            layer.shadowColor = UIColor.black.cgColor
+            layer.shadowOpacity = 0.16
+            layer.shadowRadius = 8
+            layer.shadowOffset = CGSize(width: 0, height: 3)
+        }
     }
 
     var preferredSize: CGSize {
@@ -1369,6 +1401,7 @@ private final class PluginOverlayWidgetView: UIView {
         blurBackdrop?.frame = bounds
         blurBackdrop?.layer.cornerRadius = item.kind == "html" ? 14 : min(bounds.width, bounds.height) / 2
         if let glassBackdrop {
+            backdropContent.frame = bounds
             glassBackdrop.frame = bounds
             switch item.kind {
             case "ring", "button":

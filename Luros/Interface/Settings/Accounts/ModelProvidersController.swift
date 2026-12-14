@@ -34,11 +34,13 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     private enum Section: Hashable {
         case group(Group)
+        case catalog
         case status
     }
 
     private enum Row: Equatable {
         case account(AgentAccount, AgentQuotaSnapshot?)
+        case updateCatalog(updating: Bool, summary: String)
         case status(Status)
         /// One row per account, not per provider: two sign-ins of one
         /// provider are two rows, and a diffable data source refuses two
@@ -47,6 +49,8 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             switch self {
             case let .account(account, _):
                 "account:" + (account.storeID ?? account.provider.rawValue)
+            case .updateCatalog:
+                "catalog:update"
             case .status: "status"
             }
         }
@@ -59,6 +63,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         guard let self else { return nil }
         switch row {
         case let .account(account, quota): return accountCell(account, quota: quota)
+        case let .updateCatalog(updating, summary): return catalogCell(updating: updating, summary: summary)
         case let .status(status): return statusCell(status)
         }
     }
@@ -73,11 +78,13 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     private var quotas: [QuotaKey: AgentQuotaSnapshot] = [:]
     @objc private dynamic var loaded = false
     @objc private dynamic var refreshingQuotas = false
+    @objc private dynamic var updatingCatalog = false
     @objc private dynamic var failure: Error?
     @objc private dynamic var query = ""
     private var sections: [(Section, [Row])] = [(.status, [.status(.loading)])]
     private var loader: Task<Void, Never>?
     private var quotaLoader: Task<Void, Never>?
+    private var catalogLoader: Task<Void, Never>?
     private let search = UISearchController(searchResultsController: nil)
 
     init() {
@@ -93,6 +100,7 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         NotificationCenter.default.removeObserver(self)
         loader?.cancel()
         quotaLoader?.cancel()
+        catalogLoader?.cancel()
     }
 
     override func viewDidLoad() {
@@ -122,13 +130,17 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
         navigationItem.hidesSearchBarWhenScrolling = false
         definesPresentationContext = true
         dataSource.headerTitle = { section in
-            if case let .group(group) = section {
+            switch section {
+            case let .group(group):
                 return group.title
+            case .catalog:
+                return String(localized: "Model Catalog")
+            case .status:
+                return nil
             }
-            return nil
         }
         dataSource.footerTitle = { [weak self] section in
-            guard let self, section == sections.last?.0, case .group = section else { return nil }
+            guard let self, section == sections.last?.0, section != .status else { return nil }
             // kwwk signs in and talks to every provider here: its version
             // is what a report about one needs.
             guard let kwwk = LinkedPackage.kwwkVersion else {
@@ -268,6 +280,9 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
             sections = groups.filter { !$0.1.isEmpty }.map { group, items in
                 (.group(group), items.map { Row.account($0, quota(for: $0)) })
             }
+            if query.isEmpty, !accounts.isEmpty {
+                sections.append((.catalog, [.updateCatalog(updating: updatingCatalog, summary: catalogSummaryText)]))
+            }
             if sections.isEmpty {
                 sections = [(.status, [.status(.noResults)])]
             }
@@ -280,6 +295,38 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     private func account(at indexPath: IndexPath) -> AgentAccount? {
         guard case let .account(account, _)? = dataSource.value(at: indexPath) else { return nil }
         return account
+    }
+
+    private var catalogSummaryText: String {
+        if updatingCatalog {
+            return String(localized: "Updating…")
+        }
+        guard let summary = ModelDataRefresh.currentSummary() else {
+            return String(localized: "Download latest model definitions")
+        }
+        if let updatedAt = summary.updatedAt {
+            let dateText = updatedAt.formatted(date: .abbreviated, time: .shortened)
+            return String(localized: "\(summary.count.formatted()) models · Updated \(dateText)")
+        }
+        return String(localized: "\(summary.count.formatted()) models")
+    }
+
+    private func catalogCell(updating: Bool, summary: String) -> UITableViewCell {
+        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        var content = UIListContentConfiguration.stackedValueCell()
+        content.text = String(localized: "Update Model Catalog")
+        content.secondaryText = summary
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+        cell.contentConfiguration = content
+        if updating {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.startAnimating()
+            cell.accessoryView = spinner
+        } else {
+            cell.accessoryType = .none
+        }
+        return cell
     }
 
     private func statusCell(_ status: Status) -> UITableViewCell {
@@ -430,7 +477,10 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
     }
 
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
-        account(at: indexPath) != nil
+        if case .updateCatalog? = dataSource.value(at: indexPath) {
+            return !updatingCatalog
+        }
+        return account(at: indexPath) != nil
     }
 
     override func tableView(
@@ -446,11 +496,43 @@ final class ModelProvidersController: TableController, UISearchResultsUpdating {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if case .updateCatalog? = dataSource.value(at: indexPath) {
+            refreshCatalog()
+            return
+        }
         guard let account = account(at: indexPath) else { return }
         if account.signedIn {
             openQuotaDetail(account)
         } else {
             signIn(account)
+        }
+    }
+
+    private func refreshCatalog() {
+        guard !updatingCatalog else { return }
+        updatingCatalog = true
+        regroup()
+        catalogLoader?.cancel()
+        catalogLoader = Task { [weak self] in
+            do {
+                _ = try await ModelDataRefresh.forceRefresh()
+                guard !Task.isCancelled, let self else { return }
+                updatingCatalog = false
+                load()
+                SPIndicator.present(
+                    title: String(localized: "Catalog Updated"),
+                    preset: .done,
+                    haptic: .success,
+                )
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                updatingCatalog = false
+                regroup()
+                presentNotice(
+                    title: "Unable to Update Catalog",
+                    message: error.localizedDescription,
+                )
+            }
         }
     }
 

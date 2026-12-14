@@ -179,7 +179,9 @@ enum EnabledModels {
             var enabled = account
             let ids = ids(for: account.provider, storeID: account.storeID)
                 .subtracting(hiddenIDs(for: account.provider, storeID: account.storeID))
-            enabled.models = account.isAPIKeyAccount ? ids.sorted() : (account.models ?? []).filter { ids.contains($0) }
+            let listed = (account.models ?? []).filter { ids.contains($0) }
+            let extra = ids.subtracting(listed).sorted()
+            enabled.models = account.isAPIKeyAccount ? ids.sorted() : (listed + extra)
             return enabled.models?.isEmpty == false ? enabled : nil
         }
     }

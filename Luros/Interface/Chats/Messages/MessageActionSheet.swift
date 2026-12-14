@@ -40,8 +40,10 @@ final class MessageActionSheet: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        if #unavailable(iOS 26) {
+        if #available(iOS 26, *) {
+            view.backgroundColor = .clear
+        } else if LiquidGlassAppearance.isEnabled {
+            view.backgroundColor = .clear
             let glass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.sheet()),
                 shape: .roundedRect(cornerRadius: 28, continuous: true),
@@ -54,6 +56,8 @@ final class MessageActionSheet: UIViewController {
             view.insertSubview(glass, at: 0)
             glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
             liquidGlassView = glass
+        } else {
+            view.backgroundColor = .systemGroupedBackground
         }
         stack.axis = .vertical
         stack.spacing = 8
@@ -156,7 +160,9 @@ final class MessageActionSheet: UIViewController {
                     return min(context.maximumDetentValue, sheet.contentHeight(width: width))
                 }]
                 controller.prefersGrabberVisible = true
-                controller.preferredCornerRadius = 28
+                if #unavailable(iOS 26), LiquidGlassAppearance.isEnabled {
+                    controller.preferredCornerRadius = 28
+                }
                 controller.prefersEdgeAttachedInCompactHeight = true
             }
         } else {
@@ -204,8 +210,10 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        if #unavailable(iOS 26) {
+        if #available(iOS 26, *) {
+            view.backgroundColor = .clear
+        } else if LiquidGlassAppearance.isEnabled {
+            view.backgroundColor = .clear
             let glass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.sheet()),
                 shape: .roundedRect(cornerRadius: 28, continuous: true),
@@ -218,6 +226,8 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
             view.insertSubview(glass, at: 0)
             glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
             liquidGlassView = glass
+        } else {
+            view.backgroundColor = .systemBackground
         }
         textView.text = initialText
         textView.font = .preferredFont(forTextStyle: .body)
@@ -373,7 +383,9 @@ final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePr
             navigation.modalPresentationStyle = .pageSheet
             navigation.sheetPresentationController?.detents = [.medium(), .large()]
             navigation.sheetPresentationController?.prefersGrabberVisible = true
-            navigation.sheetPresentationController?.preferredCornerRadius = 28
+            if #unavailable(iOS 26), LiquidGlassAppearance.isEnabled {
+                navigation.sheetPresentationController?.preferredCornerRadius = 28
+            }
         } else {
             navigation.modalPresentationStyle = .formSheet
             navigation.preferredContentSize = CGSize(width: 540, height: 420)

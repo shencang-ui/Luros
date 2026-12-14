@@ -40,12 +40,6 @@ struct LiquidGlassUniforms {
     GlassShapeGPU shapes[kMaxShapes];
 };
 
-struct VariableBlurUniforms {
-    float4 uvRect;    // xy: originUV, zw: sizeUV
-    float4 tintColor; // rgb: tint sRGB, a: tintOpacity
-    float4 params;    // x: solidStop, y: darkModeHint, z: imageMode, w: reserved
-};
-
 // MARK: - Fullscreen Triangle Vertex Shader
 
 vertex VertexOut lg_fullscreen_vertex(uint vid [[vertex_id]]) {
@@ -408,59 +402,6 @@ fragment half4 lg_liquid_glass_fragment(
     half gA = half(glassAlpha);
     half sA = half(shadowAlpha);
     return half4(glassRGB * gA, gA + sA * (half(1.0) - gA));
-}
-
-// MARK: - Progressive Variable Blur Shader
-
-fragment half4 lg_variable_blur_fragment(
-    VertexOut in [[stage_in]],
-    texture2d<half> blurLight [[texture(0)]],
-    texture2d<half> blurMedium [[texture(1)]],
-    texture2d<half> blurHeavy [[texture(2)]],
-    constant VariableBlurUniforms &u [[buffer(0)]]
-) {
-    constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
-
-    float y = clamp(in.uv.y, 0.0, 1.0);
-    float2 bgUV = clamp(u.uvRect.xy + in.uv * u.uvRect.zw, float2(0.002), float2(0.998));
-
-    // Top of the bar uses heavy blur, transitioning smoothly down through medium to light.
-    float tier = 1.0 - smoothstep(0.32, 1.0, y);
-    half3 rgb;
-    if (tier >= 0.5) {
-        half3 medium = blurMedium.sample(s, bgUV).rgb;
-        half3 heavy = blurHeavy.sample(s, bgUV).rgb;
-        rgb = mix(medium, heavy, half((tier - 0.5) * 2.0));
-    } else {
-        half3 light = blurLight.sample(s, bgUV).rgb;
-        half3 medium = blurMedium.sample(s, bgUV).rgb;
-        rgb = mix(light, medium, half(tier * 2.0));
-    }
-
-    float solidStop = clamp(u.params.x, 0.25, 0.96);
-    float alpha = 1.0 - smoothstep(solidStop, 1.0, y);
-    if (alpha <= 0.001) {
-        return half4(0.0h);
-    }
-
-    // Subtle vibrancy lift keeps blurred hues crisp rather than muddy.
-    half lum = dot(rgb, half3(0.2126h, 0.7152h, 0.0722h));
-    rgb = clamp(mix(half3(lum), rgb, half(1.12)), half3(0.0h), half3(1.0h));
-
-    if (u.tintColor.a > 0.001) {
-        float tintFade = 1.0 - smoothstep(0.18, 0.96, y);
-        half weight = half(clamp(u.tintColor.a, 0.0, 1.0) * tintFade);
-        rgb = mix(rgb, half3(u.tintColor.rgb), weight);
-    } else if (u.params.z > 0.5) {
-        // Wallpaper mode: keep true photo hues with a clean top legibility veil.
-        half isDark = u.params.y > 0.5 ? half(1.0) : half(0.0);
-        half3 cleanVeil = mix(half3(1.0h), half3(0.0h), isDark);
-        half veilWeight = half(0.18 * (1.0 - smoothstep(0.20, 0.96, y)));
-        rgb = mix(rgb, cleanVeil, veilWeight);
-    }
-
-    half a = half(alpha);
-    return half4(rgb * a, a);
 }
 """#
 }

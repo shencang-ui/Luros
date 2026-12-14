@@ -12,7 +12,7 @@ final class SidebarFooterRow: UIView {
     private let action: () -> Void
     private let surface = UIView()
     private var liquidGlassView: LiquidGlassView?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     weak var backdropSourceView: UIView? {
         didSet {
@@ -52,13 +52,24 @@ final class SidebarFooterRow: UIView {
             glass.snp.makeConstraints { x in x.edges.equalToSuperview() }
             liquidGlassView = glass
         }
-        observer = NotificationCenter.default.addObserver(
-            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            self?.applySurfaceAppearance()
-        }
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                self?.applySurfaceAppearance()
+            },
+            NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applySurfaceAppearance()
+                }
+            },
+        ]
         applySurfaceAppearance()
 
         let icon = UIImageView(image: UIImage(systemName: symbol)).then {
@@ -119,7 +130,9 @@ final class SidebarFooterRow: UIView {
     }
 
     deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -130,14 +143,11 @@ final class SidebarFooterRow: UIView {
     @objc private dynamic func applySurfaceAppearance() {
         let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
         let highContrast = traitCollection.accessibilityContrast == .high
-        if let liquidGlassView {
-            liquidGlassView.isHidden = reduceTransparency
-            surface.isHidden = !reduceTransparency
-            surface.backgroundColor = .secondarySystemGroupedBackground
-        } else {
-            surface.isHidden = false
-            surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
-        }
+        let useGlass = liquidGlassView != nil && LiquidGlassAppearance.isEnabled && !reduceTransparency
+        liquidGlassView?.isHidden = !useGlass
+        surface.isHidden = useGlass
+        surface.layer.cornerRadius = (liquidGlassView != nil && LiquidGlassAppearance.isEnabled) ? 16 : 12
+        surface.backgroundColor = reduceTransparency ? .secondarySystemGroupedBackground : .secondarySystemFill
         surface.layer.borderWidth = (reduceTransparency || highContrast)
             ? Hairline.length(for: self)
             : 0

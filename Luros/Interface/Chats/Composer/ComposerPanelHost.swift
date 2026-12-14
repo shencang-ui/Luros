@@ -38,6 +38,7 @@ class ComposerPanel: UIView {
     /// is the same surface rather than a white card.
     private var glassView: UIVisualEffectView?
     private var liquidGlassView: LiquidGlassView?
+    private var appearanceObserver: NSObjectProtocol?
 
     weak var backdropSourceView: UIView? {
         didSet {
@@ -65,6 +66,15 @@ class ComposerPanel: UIView {
             addSubview(effect)
             glassView = effect
         } else {
+            let effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+            effect.isUserInteractionEnabled = false
+            effect.layer.cornerRadius = ComposerMetrics.Radius.lg
+            effect.layer.cornerCurve = .continuous
+            effect.clipsToBounds = true
+            effect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(effect)
+            glassView = effect
+
             let liquidGlass = LiquidGlassView(
                 style: .custom(LiquidGlassPreset.surface(shadowOpacity: 0.14)),
                 shape: .roundedRect(cornerRadius: ComposerMetrics.Radius.lg, continuous: true),
@@ -75,6 +85,17 @@ class ComposerPanel: UIView {
             LiquidGlassPreset.bind(liquidGlass) { LiquidGlassPreset.surface(shadowOpacity: 0.14) }
             insertSubview(liquidGlass, at: 0)
             liquidGlassView = liquidGlass
+
+            appearanceObserver = NotificationCenter.default.addObserver(
+                forName: LiquidGlassAppearance.changed,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.applyGlassAppearance()
+                }
+            }
+            applyGlassAppearance()
         }
 
         titleLabel.font = .preferredFont(forTextStyle: .subheadline)
@@ -193,6 +214,30 @@ class ComposerPanel: UIView {
 
     /// How tall the body may grow before it scrolls.
     var maxBodyHeight: CGFloat { ComposerMetrics.Panel.maxBodyHeight }
+
+    deinit {
+        if let appearanceObserver {
+            NotificationCenter.default.removeObserver(appearanceObserver)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        applyGlassAppearance()
+    }
+
+    private func applyGlassAppearance() {
+        guard #unavailable(iOS 26) else { return }
+        let useGlass = LiquidGlassAppearance.isEnabled
+        liquidGlassView?.isHidden = !useGlass
+        glassView?.isHidden = useGlass
+        if useGlass {
+            layer.borderWidth = 0
+        } else {
+            layer.borderWidth = 1 / UIScreen.main.scale
+            layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

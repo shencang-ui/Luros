@@ -260,6 +260,12 @@ final class RootInterfaceController: UIViewController {
             name: .lurosOpenCreatorPrompt,
             object: nil,
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(liquidGlassAppearanceChanged),
+            name: LiquidGlassAppearance.changed,
+            object: nil,
+        )
 
         // the detail column sits a step above the sidebar: in the dark its
         // grounds resolve to their elevated shade, as a sheet's do
@@ -705,6 +711,12 @@ final class RootInterfaceController: UIViewController {
     /// trailing side while the sidebar, which has one, is out of sight.
     /// One item per screen: a bar button item has one view, and a push
     /// draws the departing and the arriving bar together.
+    @objc private dynamic func liquidGlassAppearanceChanged() {
+        for controller in navigator.viewControllers {
+            syncBarItems(on: controller)
+        }
+    }
+
     @objc private dynamic func syncBarItems() {
         guard let top = navigator.topViewController else { return }
         syncBarItems(on: top)
@@ -728,6 +740,11 @@ final class RootInterfaceController: UIViewController {
                 : String(localized: "Show Sidebar")
             let barItem: RootBarItem
             if #available(iOS 26, *) {
+                barItem = RootBarItem(
+                    image: UIImage(systemName: symbolName),
+                    primaryAction: UIAction { [weak self] _ in self?.toggleSidebar() },
+                )
+            } else if !LiquidGlassAppearance.isEnabled {
                 barItem = RootBarItem(
                     image: UIImage(systemName: symbolName),
                     primaryAction: UIAction { [weak self] _ in self?.toggleSidebar() },

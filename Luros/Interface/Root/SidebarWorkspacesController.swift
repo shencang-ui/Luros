@@ -41,7 +41,9 @@ final class SidebarWorkspacesController: UIViewController {
                 shape: .capsule(height: 32),
                 image: UIImage(systemName: "plus"),
                 title: String(localized: "New Project"),
-                pointSize: 13
+                pointSize: 13,
+                classicContentInsets: NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8),
+                classicSymbolWeight: .semibold
             )
             glassButton.backdropSourceView = pendingBackdropSourceView
             glassButton.backdropCaptureMethod = .drawHierarchy
@@ -56,6 +58,7 @@ final class SidebarWorkspacesController: UIViewController {
     }()
 
     private weak var pendingBackdropSourceView: UIView?
+    private var newButtonHeightConstraint: Constraint?
 
     func setBackdropSourceView(_ sourceView: UIView?) {
         pendingBackdropSourceView = sourceView
@@ -92,11 +95,17 @@ final class SidebarWorkspacesController: UIViewController {
             x.top.equalToSuperview().offset(4)
             x.trailing.equalToSuperview().offset(-16)
             if #available(iOS 26, *) {
-                x.height.equalTo(28)
+                newButtonHeightConstraint = x.height.equalTo(28).constraint
             } else {
-                x.height.equalTo(32)
+                newButtonHeightConstraint = x.height.equalTo(LiquidGlassAppearance.isEnabled ? 32 : 28).constraint
             }
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(liquidGlassAppearanceChanged),
+            name: LiquidGlassAppearance.changed,
+            object: nil,
+        )
         tableView.snp.makeConstraints { x in
             x.top.equalTo(newButton.snp.bottom).offset(4)
             x.leading.trailing.bottom.equalToSuperview()
@@ -109,6 +118,12 @@ final class SidebarWorkspacesController: UIViewController {
         var snapshot = dataSource.snapshot()
         snapshot.appendSections([0])
         dataSource.applyFirst(snapshot, to: tableView)
+    }
+
+    @objc private dynamic func liquidGlassAppearanceChanged() {
+        if #unavailable(iOS 26) {
+            newButtonHeightConstraint?.update(offset: LiquidGlassAppearance.isEnabled ? 32 : 28)
+        }
     }
 
     /// The three things the page draws, as the sidebar works them out.

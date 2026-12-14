@@ -195,7 +195,7 @@ final class PermissionModeController: TableController {
             content.leadingGlyph(row.id == .asksBeforeScreen ? .screenAccess : .unlock)
             cell.contentConfiguration = content
             cell.selectionStyle = .none
-            let toggle = (cell.accessoryView as? (UIControl & LurosToggleControl)) ?? LurosSwitch.make()
+            let toggle = LurosSwitch.reuse(cell.accessoryView)
             toggle.isOn = row.selected
             toggle.isEnabled = row.enabled
             toggle.removeTarget(nil, action: nil, for: .valueChanged)

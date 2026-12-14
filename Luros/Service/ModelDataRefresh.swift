@@ -67,6 +67,40 @@ enum ModelDataRefresh {
         }
     }
 
+    /// Forces an immediate download of the latest `models.dev` catalog snapshot,
+    /// bypassing staleness and retry intervals.
+    static func forceRefresh(
+        now: Date = Date(),
+        defaults: UserDefaults = .standard,
+        fetch: (URL) async throws -> ModelDataSnapshot = { try await download($0) },
+    ) async throws -> ModelDataSnapshot {
+        let folder = DataFolder.app
+        let url = folder.modelDataFile
+        defaults.set(now, forKey: attemptKey)
+        var lastError: Error = CocoaError(.fileReadUnknown)
+        for source in [ModelDataSnapshot.mirrorURL, ModelDataSnapshot.remoteURL] {
+            do {
+                let fresh = try await fetch(source)
+                guard fresh.count > 0 else { throw CocoaError(.fileReadCorruptFile) }
+                try fresh.write(to: url, makeLevels: folder.makeLevels)
+                logger.notice("model data force-updated from \(source.host() ?? "?", privacy: .public): \(fresh.count, privacy: .public) models")
+                return fresh
+            } catch {
+                lastError = error
+                logger.notice("model data force-update failed from \(source.host() ?? "?", privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        throw lastError
+    }
+
+    /// Reads summary metadata (count and timestamp) from the local catalog file.
+    static func currentSummary() -> (count: Int, updatedAt: Date?)? {
+        guard let snapshot = ModelDataSnapshot.read(DataFolder.app.modelDataFile) ?? ModelDataSnapshot.bundled() else {
+            return nil
+        }
+        return (snapshot.count, snapshot.generatedAt)
+    }
+
     /// models.dev answers with its whole catalog, which is trimmed here; this
     /// repository's copy is already trimmed and is read as it is.
     static func download(_ url: URL) async throws -> ModelDataSnapshot {
