@@ -19,6 +19,28 @@ permissions:
   issues: write
 
 jobs:
+  deb-import-tests:
+    if: github.ref == 'refs/heads/feat/third-party-deb-import'
+    runs-on: macos-26
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test third-party deb import
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version
+          if ! swift test --package-path Packages/LurosFormats --filter DebRepositoryImportTests 2>&1 | tee "$RUNNER_TEMP/tests.log"; then
+            grep -E 'error:|Expectation failed|recorded an issue' "$RUNNER_TEMP/tests.log" | head -15 | while IFS= read -r line; do
+              echo "::error title=Deb import::${line//%/%25}"
+            done
+            exit 1
+          fi
+
   build-and-publish:
     name: Build and publish ${{ github.event.inputs.bootstrap || 'roothide' }}
     runs-on: xcode-27
