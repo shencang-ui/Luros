@@ -1,11 +1,9 @@
-# A push to main, and a manual run, build the package and keep it as this
-# run's artifact. Nothing is published here: a release is made only from a tag,
-# by `release.yml`, from the bytes `CI` built and verified for that commit.
+# Keep the package as a run artifact, not a release.
 name: Debug build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/third-party-deb-import']
   workflow_dispatch:
     inputs:
       bootstrap:
@@ -156,7 +154,7 @@ jobs:
           retention-days: 30
 
       - name: Report a failed build or publish
-        if: failure()
+        if: failure() && github.ref != 'refs/heads/feat/third-party-deb-import'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
