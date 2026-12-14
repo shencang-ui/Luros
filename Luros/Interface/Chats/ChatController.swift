@@ -2673,6 +2673,16 @@ extension ChatController {
                 destructive: true,
             ) { [weak self] in self?.confirmDelete(message, messageID: messageID, reply: reply) })
         }
+        let packages = message.attachments.filter { $0.name.lowercased().hasSuffix(".deb") }
+        if !packages.isEmpty {
+            actions.append(MessageActionSheet.Action(
+                title: debImportText("Import Third-Party Packages…"),
+                symbol: "tray.and.arrow.down",
+            ) { [weak self] in
+                guard let self else { return }
+                DebImportController.show(from: self, attachments: packages)
+            })
+        }
         actions.append(contentsOf: PluginUISlotManager.shared.messageSheetActions(for: message, from: self))
         guard !actions.isEmpty else { return }
         let sheet = MessageActionSheet(title: String(localized: "More"), preview: preview(of: message), actions: actions)

@@ -1,0 +1,26 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Browse Files…": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "浏览文件…"}}}},
+    "Cancel": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "取消"}}}},
+    "Choose Local Repository…": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "选择本地软件源…"}}}},
+    "Choose Package Files…": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "选择软件包文件…"}}}},
+    "Choose Section": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "选择分类"}}}},
+    "Choose a local APT repository containing a debs folder. Importing does not install packages, update indexes, or publish anything.": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "选择包含 debs 文件夹的本地 APT 软件源。导入不会安装软件包、更新索引或发布。"}}}},
+    "Close": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "关闭"}}}},
+    "Conflict — Not Imported": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "冲突，不导入"}}}},
+    "Duplicate — Skip": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "重复，跳过"}}}},
+    "Import": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "导入"}}}},
+    "Import Third-Party Packages": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "导入第三方软件包"}}}},
+    "Import Third-Party Packages…": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "导入第三方软件包…"}}}},
+    "Local Packages": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "本地软件包"}}}},
+    "New Package": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "新软件包"}}}},
+    "No Section": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "无分类"}}}},
+    "Package Preview": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "软件包预览"}}}},
+    "Preview Import": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "预览导入"}}}},
+    "Review packages before adding them to a local APT repository. Nothing is published automatically.": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "先预览软件包，再添加到本地 APT 软件源。不会自动发布。"}}}},
+    "Selected files: %lld": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "已选文件：%lld"}}}},
+    "Working…": {"extractionState": "manual", "localizations": {"zh-Hans": {"stringUnit": {"state": "translated", "value": "正在处理…"}}}}
+  },
+  "version": "1.0"
+}

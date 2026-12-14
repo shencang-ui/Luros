@@ -122,6 +122,69 @@ public enum DebArchiveReader {
         }
     }
 
+    /// Import an untrusted package's metadata without decoding its payload.
+    /// As well as the control file, require the format marker and a data member
+    /// in their canonical order. This does not change the builder's reader.
+    static func repositoryControl(of source: Source) throws -> String {
+        try withUTF8Names {
+            try withOuter(source) { outer in
+                var entry: OpaquePointer?
+                try check(archive_read_next_header(outer, &entry), outer)
+                guard pathname(entry) == "debian-binary", archive_entry_size(entry) == 4,
+                      try readData(outer) == Data("2.0\n".utf8)
+                else { throw PackageFormatError.notDebianPackage("debian-binary is not 2.0") }
+                var control: String?
+                var hasData = false
+                while true {
+                    let status = archive_read_next_header(outer, &entry)
+                    if status == ARCHIVE_EOF { break }
+                    try check(status, outer)
+                    let name = pathname(entry)
+                    if isControlMember(name) {
+                        guard control == nil, !hasData else {
+                            throw PackageFormatError.notDebianPackage("control archive repeated or out of order")
+                        }
+                        try withInner(outer) { inner in
+                            var field: OpaquePointer?
+                            var count = 0
+                            var remaining: Int64 = 16 * 1024 * 1024
+                            while true {
+                                let header = archive_read_next_header(inner, &field)
+                                if header == ARCHIVE_EOF { break }
+                                try check(header, inner)
+                                count += 1
+                                let size = archive_entry_size(field)
+                                guard count <= 256, size >= 0, size <= remaining else {
+                                    throw PackageFormatError.tooLarge("control archive exceeds import limits")
+                                }
+                                remaining -= size
+                                let name = pathname(field)
+                                guard name == "control" || name == "./control" else {
+                                    try check(archive_read_data_skip(inner), inner)
+                                    continue
+                                }
+                                guard control == nil, archive_entry_filetype(field) == S_IFREG,
+                                      archive_entry_size(field) <= controlMemberLimit,
+                                      let text = String(data: try readData(inner), encoding: .utf8), !text.utf8.contains(0)
+                                else { throw PackageFormatError.notDebianPackage("invalid control file") }
+                                control = text
+                            }
+                        }
+                        guard control != nil else { throw PackageFormatError.notDebianPackage("no control file") }
+                    } else if isDataMember(name) {
+                        guard control != nil, !hasData, archive_entry_size(entry) > 0 else {
+                            throw PackageFormatError.notDebianPackage("invalid data archive")
+                        }
+                        hasData = true
+                    }
+                    try check(archive_read_data_skip(outer), outer)
+                }
+                guard let control, hasData else { throw PackageFormatError.notDebianPackage("missing control or data archive") }
+                return control
+            }
+        }
+    }
+
     /// The names of the members of a Debian package's `control.tar`
     /// (`control`, `postinst`, ...), spelled as dpkg names them with no
     /// leading `./`. Nothing is read but the listing, and `data.tar` is

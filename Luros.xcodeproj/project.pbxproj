@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AA0000000000000000000D03 /* LurosDebArchive in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000D02 /* LurosDebArchive */; };
 		AA0000000000000000000103 /* LurosCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000102 /* LurosCore */; };
 		AA0000000000000000000105 /* LurosProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000104 /* LurosProtocol */; };
 		AA0000000000000000000107 /* LurosProject in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000106 /* LurosProject */; };
@@ -242,6 +243,7 @@
 				AA0000000000000000000105 /* LurosProtocol in Frameworks */,
 				AA0000000000000000000107 /* LurosProject in Frameworks */,
 				AA0000000000000000000502 /* LurosConsole in Frameworks */,
+				AA0000000000000000000D03 /* LurosDebArchive in Frameworks */,
 				A20000000000000000000111 /* DisplayLink in Frameworks */,
 				A20000000000000000000121 /* ListViewKit in Frameworks */,
 				A20000000000000000000131 /* Litext in Frameworks */,
@@ -390,6 +392,7 @@
 				AA0000000000000000000104 /* LurosProtocol */,
 				AA0000000000000000000106 /* LurosProject */,
 				AA0000000000000000000501 /* LurosConsole */,
+				AA0000000000000000000D02 /* LurosDebArchive */,
 				A20000000000000000000110 /* DisplayLink */,
 				A20000000000000000000120 /* ListViewKit */,
 				A20000000000000000000130 /* Litext */,
@@ -619,6 +622,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				AA0000000000000000000101 /* XCLocalSwiftPackageReference "Packages/LurosKit" */,
+				AA0000000000000000000D01 /* XCLocalSwiftPackageReference "Packages/LurosFormats" */,
 				AA0000000000000000000401 /* XCLocalSwiftPackageReference "Packages/LurosDiagnostics" */,
 				AA0000000000000000000402 /* XCLocalSwiftPackageReference "Packages/LurosAgent" */,
 				A10000000000000000000001 /* XCLocalSwiftPackageReference "Packages/LurosToolHost" */,
@@ -1164,6 +1168,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		AA0000000000000000000D01 /* XCLocalSwiftPackageReference "Packages/LurosFormats" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/LurosFormats;
+		};
 		AA0000000000000000000101 /* XCLocalSwiftPackageReference "Packages/LurosKit" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/LurosKit;
@@ -1290,6 +1298,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		AA0000000000000000000D02 /* LurosDebArchive */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000D01 /* XCLocalSwiftPackageReference "Packages/LurosFormats" */;
+			productName = LurosDebArchive;
+		};
 		AA0000000000000000000102 /* LurosCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000101 /* XCLocalSwiftPackageReference "Packages/LurosKit" */;

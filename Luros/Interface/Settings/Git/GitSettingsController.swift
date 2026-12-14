@@ -17,6 +17,7 @@ final class GitSettingsController: TableController {
         case publishing
         /// The linked one; its footer says what to do with the address.
         case published
+        case localPackages
         case credentials
     }
 
@@ -35,6 +36,7 @@ final class GitSettingsController: TableController {
         /// Publishing needs the GitHub account first.
         case createRepository
         case linkRepository
+        case importPackages
         case credential(GitCredentialSummary)
     }
 
@@ -108,6 +110,7 @@ final class GitSettingsController: TableController {
             case .author: String(localized: "Author")
             case .gitHub: String(localized: "GitHub")
             case .publishing, .published: String(localized: "Publishing")
+            case .localPackages: debImportText("Local Packages")
             case .credentials: String(localized: "Other Hosts")
             }
         }
@@ -121,6 +124,8 @@ final class GitSettingsController: TableController {
                 String(localized: "A package repository is an APT source on GitHub Pages: “Distribute…” publishes a project’s release builds to it.")
             case .published:
                 String(localized: "Add this address in Irisin. Tap to copy it.")
+            case .localPackages:
+                debImportText("Review packages before adding them to a local APT repository. Nothing is published automatically.")
             case .credentials:
                 String(localized: "Credentials an agent saved for other hosts.")
             }
@@ -173,9 +178,10 @@ final class GitSettingsController: TableController {
     @objc private dynamic var isPreparingCreation = false
 
     private func updateRows(changedItems: Set<Row> = []) {
+        let localPackages: (Section, [Row]) = (.localPackages, [.importPackages])
         guard let settings else {
             let state: Row = failure.map { .unavailable($0.readableMessage) } ?? .loading
-            dataSource.update([(.author, [.name, .email]), (.gitHub, [state])])
+            dataSource.update([(.author, [.name, .email]), (.gitHub, [state]), localPackages])
             return
         }
         let signedIn = gitHubAccount != nil
@@ -188,6 +194,7 @@ final class GitSettingsController: TableController {
         } else if signedIn {
             sections.append((.publishing, [.createRepository, .linkRepository]))
         }
+        sections.append(localPackages)
         let others = settings.credentials.filter { $0.host != GitHubDeviceFlow.host }
         if !others.isEmpty {
             sections.append((.credentials, others.map(Row.credential)))
@@ -364,7 +371,7 @@ final class GitSettingsController: TableController {
             return cell
         case let .credential(credential):
             return valueCell(credential.host, credential.username, glyph: .credentials)
-        case .gitHubSignIn, .createRepository, .linkRepository, .repositoryCard, .updateRepository:
+        case .gitHubSignIn, .createRepository, .linkRepository, .repositoryCard, .updateRepository, .importPackages:
             let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
             var content = cell.defaultContentConfiguration()
             content.text = switch row {
@@ -372,6 +379,7 @@ final class GitSettingsController: TableController {
             case .createRepository: String(localized: "Create Repository…")
             case .repositoryCard: String(localized: "Repository Card…")
             case .updateRepository: String(localized: "Update Repository…")
+            case .importPackages: debImportText("Import Third-Party Packages…")
             default: String(localized: "Link Repository…")
             }
             let glyph: SettingsGlyph = switch row {
@@ -379,6 +387,7 @@ final class GitSettingsController: TableController {
             case .createRepository: .createRepository
             case .repositoryCard: .repositoryCard
             case .updateRepository: .refresh
+            case .importPackages: .publishing
             default: .linkRepository
             }
             content.leadingGlyph(glyph)
@@ -412,7 +421,7 @@ final class GitSettingsController: TableController {
     override func tableView(_: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         switch dataSource.value(at: indexPath) {
         case .createRepository?: !isPreparingCreation
-        case .gitHubSignIn?, .repository?, .repositoryCard?, .updateRepository?, .linkRepository?: true
+        case .gitHubSignIn?, .repository?, .repositoryCard?, .updateRepository?, .linkRepository?, .importPackages?: true
         default: false
         }
     }
@@ -436,6 +445,8 @@ final class GitSettingsController: TableController {
             }
         case .linkRepository?:
             flow.pick()
+        case .importPackages?:
+            DebImportController.show(from: self)
         default:
             break
         }
