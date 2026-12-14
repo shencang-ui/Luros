@@ -33,6 +33,11 @@ jobs:
       - name: Select Xcode 27.1
         run: |
           set -euo pipefail
+          if [[ ! -d /Applications/Xcode_27.1.app/Contents/Developer ]]; then
+            echo '::error title=Runner image::Xcode 27.1 is missing from the assigned runner'
+            ls -d /Applications/Xcode*.app || true
+            exit 1
+          fi
           sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
           echo "iPhoneOS SDK $(xcrun --sdk iphoneos --show-sdk-version)"
