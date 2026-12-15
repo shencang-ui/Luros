@@ -182,6 +182,16 @@ final class PluginAppExecutorClient: @unchecked Sendable {
 @MainActor
 enum PluginNativeGrantPrompt {
     static func request(pluginID: String) async -> Bool {
+        let store = PluginStore.shared
+        // A persisted grant answers without a prompt: plugins ask again every
+        // time they activate, and re-presenting the alert on each launch makes
+        // an already-allowed plugin look ungranted.
+        if store.nativeGranted(pluginID: pluginID) {
+            return store.nativeMasterEnabled
+        }
+        // With the master switch off the plugin cannot use native ops whatever
+        // the answer, so there is nothing to ask.
+        guard store.nativeMasterEnabled else { return false }
         let name = PluginStore.shared.pluginRecord(id: pluginID)?.manifest.localizedName() ?? pluginID
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(
