@@ -4,7 +4,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 func debImportText(_ value: String.LocalizationValue) -> String {
-    String(localized: value, table: "DebImport")
+    String(localized: value)
 }
 
 /// Only a person's action in Settings or on a chat message can open this.
