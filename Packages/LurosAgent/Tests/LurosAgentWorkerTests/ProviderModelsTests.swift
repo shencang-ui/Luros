@@ -1,11 +1,97 @@
 import Foundation
-import LurosAgent
+@testable import LurosAgent
 @testable import LurosAgentWorker
 import LurosProtocol
 import KWWKAI
 import Testing
 
 struct ProviderModelsTests {
+    @Test
+    func codexCatalogEndpoint() throws {
+        let credentials = OAuthCredentials(access: "mock", refresh: "", expires: .max, extras: [
+            "accountId": .string("mock-account"),
+            "baseUrl": .string("https://example.invalid"),
+        ])
+        let request = try ProviderLiveDiscovery.codexRequest(credentials: credentials)
+        #expect(request.url?.absoluteString == "https://chatgpt.com/backend-api/codex/models?client_version=0.180.0")
+        #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer mock")
+        #expect(request.value(forHTTPHeaderField: "ChatGPT-Account-Id") == "mock-account")
+        let fallback = try ProviderLiveDiscovery.codexRequest(credentials: credentials, versioned: false)
+        #expect(fallback.url?.absoluteString == "https://chatgpt.com/backend-api/codex/models")
+    }
+
+    @Test
+    func codexDiscoveryAndConversation() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("codex-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = LurosDataRoot(home: home)
+        let account = "openai-codex#2"
+        defer { ProviderModelCache.shared.remove(storeID: account, dataRoot: root) }
+        let credentials = OAuthCredentials(access: "mock", refresh: "", expires: .max, extras: [
+            "accountId": .string("mock-account"),
+        ])
+        let payload = Data(#"""
+        {"models":[
+          {"slug":"gpt-6.3-astra","visibility":"list","supported_in_api":true,"context_window":272000,
+           "input_modalities":["text","image","audio"],"service_tiers":[{"id":"priority","name":"Fast"}],
+           "supported_reasoning_levels":[{"effort":"low"},{"effort":"max"},{"effort":"future"}]},
+          {"slug":"hidden","visibility":"hide"},null,{"slug":"internal","visibility":"none"},
+          {"slug":"gpt-6.3-astra","visibility":"list"},{"slug":"bad\nid","visibility":"list"},
+          {"slug":"future-model","visibility":"list","supported_in_api":false,"context_window":123456,
+           "input_modalities":["text"],"supported_reasoning_levels":["none","high"],"service_tiers":[]},
+          {"slug":"plain-model","visibility":"list","supported_reasoning_levels":[]}
+        ]}
+        """#.utf8)
+        let ids = try await ProviderModels.fetch(.openAICodex, storeID: account, credentials: credentials, dataRoot: root) { _ in
+            try ProviderLiveDiscovery.parseCodexModels(payload)
+        }
+        #expect(ids == ["gpt-6.3-astra", "future-model", "plain-model"])
+        #expect(ProviderModels.list(.openAICodex, storeID: account, credentials: credentials, dataRoot: root) == ids)
+        #expect(!ProviderModels.list(.openAICodex, credentials: credentials, dataRoot: root).contains("future-model"))
+        #expect(ProviderModelCache().models(for: account, dataRoot: root)?.map(\.id) == ids)
+        let facts = ProviderModels.catalogFacts(.openAICodex, storeID: account, credentials: credentials, models: ids, dataRoot: root)
+        #expect(facts.reasoningEfforts["gpt-6.3-astra"] == [.low, .max])
+        #expect(facts.serviceTiers["gpt-6.3-astra"] == [.priority])
+        #expect(facts.capabilities["gpt-6.3-astra"]?.acceptsImages == true)
+        #expect(facts.reasoningEfforts["plain-model"] == nil)
+        #expect(facts.reasoningEfforts["future-model"] == [.off, .high])
+        let manager = OAuthManager(source: DeliveredCredentialSource([account: credentials]))
+        let resolved = try await ProviderRegistration.resolve(
+            storeID: account, manager: manager, modelOverride: "future-model", dataRoot: root,
+        )
+        let model = try #require(resolved?.model)
+        #expect(model.id == "future-model")
+        #expect(model.api == "chatgpt-codex")
+        #expect(model.contextWindow == 123_456)
+        #expect(model.maxTokens == 0)
+        #expect(!model.input.contains(.image))
+        #expect(model.thinkingLevelMap?["off"] == "none")
+        #expect(model.thinkingLevelMap?["minimal"] == .some(nil))
+        #expect(supportedThinkingLevels(model).map(\.rawValue) == ["off", "high"])
+
+        let custom = ProviderResolver.applying(
+            AgentModelParameters(contextWindow: 40_000, reasoningEfforts: [.off, .medium]), to: model,
+        )
+        #expect(custom.contextWindow == 40_000)
+        #expect(custom.thinkingLevelMap?["off"] == "none")
+        #expect(supportedThinkingLevels(custom).map(\.rawValue) == ["off", "medium"])
+
+        for bad in [#"{"models":[]}"#, #"{"models":[{"slug":"internal","visibility":"hide"}]}"#, "invalid"] {
+            await #expect(throws: (any Error).self) {
+                _ = try await ProviderModels.fetch(.openAICodex, storeID: account, credentials: credentials, dataRoot: root) { _ in
+                    try ProviderLiveDiscovery.parseCodexModels(Data(bad.utf8))
+                }
+            }
+        }
+        await #expect(throws: URLError.self) {
+            _ = try await ProviderModels.fetch(.openAICodex, storeID: account, credentials: credentials, dataRoot: root) { _ in
+                throw URLError(.notConnectedToInternet)
+            }
+        }
+        #expect(ProviderModels.list(.openAICodex, storeID: account, credentials: credentials, dataRoot: root) == ids)
+    }
+
     @Test(arguments: [(AgentProvider.openCodeGo, OpenCodePlan.go), (AgentProvider.openCodeZen, OpenCodePlan.zen)])
     func `OpenCode lists its plan's catalog and discovers at the plan's root`(provider: AgentProvider, plan: OpenCodePlan) throws {
         let key = OAuthCredentials(access: "key", refresh: "", expires: .max)

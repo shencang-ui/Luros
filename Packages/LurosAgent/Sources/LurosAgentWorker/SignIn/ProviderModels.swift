@@ -163,7 +163,7 @@ enum ProviderModels {
                     efforts[id] = nil
                 }
                 let liveTiers = live.resolvedServiceTiers
-                if !liveTiers.isEmpty {
+                if !liveTiers.isEmpty || (provider == .openAICodex && live.serviceTiers != nil) {
                     tiers[id] = liveTiers
                 }
                 capabilities[id] = live.capabilities(catalogProvider: catalog ?? accountStoreID)
@@ -190,7 +190,9 @@ enum ProviderModels {
             {
                 capabilities[id]?.wireAPI = wire
             }
-            if efforts[id] == nil, !inherited.reasoningEfforts.isEmpty {
+            if efforts[id] == nil, !inherited.reasoningEfforts.isEmpty,
+               !(provider == .openAICodex && capabilities[id]?.reasoning == false)
+            {
                 efforts[id] = inherited.reasoningEfforts
             }
             if tiers[id] == nil, !inherited.resolvedServiceTiers.isEmpty {
@@ -268,6 +270,7 @@ enum ProviderModels {
         storeID: String? = nil,
         credentials: OAuthCredentials,
         dataRoot: LurosDataRoot? = nil,
+        codexDiscovery: @Sendable (OAuthCredentials) async throws -> [ProviderCachedModel] = ProviderLiveDiscovery.fetchCodexModels,
     ) async throws -> [String] {
         let accountStoreID = storeID ?? provider.storeID
         if provider == .antigravity {
@@ -292,7 +295,9 @@ enum ProviderModels {
                 provider,
                 storeID: accountStoreID,
                 credentials: credentials,
+                codexDiscovery: codexDiscovery,
             ), !live.isEmpty {
+                try Task.checkCancellation()
                 ProviderModelCache.shared.store(live, for: accountStoreID, dataRoot: dataRoot)
                 return live.map(\.id)
             }
@@ -323,11 +328,12 @@ enum ProviderModels {
         _ provider: AgentProvider,
         storeID: String,
         credentials: OAuthCredentials,
+        codexDiscovery: @Sendable (OAuthCredentials) async throws -> [ProviderCachedModel],
     ) async throws -> [ProviderCachedModel]? {
         let baseProvider = provider.kind
         switch baseProvider {
         case .openAICodex:
-            return try await ProviderLiveDiscovery.fetchCodexModels(credentials: credentials)
+            return try await codexDiscovery(credentials)
         case .githubCopilot:
             return try await ProviderLiveDiscovery.fetchCopilotModels(credentials: credentials)
         case .anthropicOAuth:

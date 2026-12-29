@@ -2,13 +2,10 @@ import Foundation
 import KWWKAI
 import LurosCore
 import LurosProtocol
-import os
 
 /// Fetches live per-account model rosters for OAuth and subscription providers
 /// that kwwk does not expose dedicated runtime discovery helpers for.
 public enum ProviderLiveDiscovery {
-    private static let log = Logger(subsystem: "com.fluoxetine.luros", category: "ModelCatalog")
-
     public enum DiscoveryError: Error, LocalizedError {
         case unauthorized(status: Int)
         case unavailable(String, status: Int? = nil)
@@ -34,81 +31,76 @@ public enum ProviderLiveDiscovery {
 
     // MARK: - ChatGPT Codex
 
-    /// Fetches available models from ChatGPT Codex's backend catalog endpoint.
-    public static func fetchCodexModels(credentials: OAuthCredentials) async throws -> [ProviderCachedModel] {
+    // Compatibility baseline: openai/codex rust-v0.180.0, codex-rs/models-manager.
+    // Its client_version_to_whole() sends the release's major.minor.patch.
+    static let codexCatalogVersion = "0.180.0"
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+        @objc dynamic func urlSession(
+            _: URLSession,
+            task _: URLSessionTask,
+            willPerformHTTPRedirection _: HTTPURLResponse,
+            newRequest _: URLRequest,
+        ) async -> URLRequest? {
+            nil
+        }
+    }
+
+    static func codexRequest(credentials: OAuthCredentials, versioned: Bool = true) throws -> URLRequest {
         let accountID: String? = if case let .string(stored)? = credentials.extras["accountId"], !stored.isEmpty {
             stored
         } else {
             OpenAICodexOAuthProvider.extractAccountId(fromJWT: credentials.access)
         }
 
-        let candidates = [
-            "https://chatgpt.com/backend-api/codex/models?client_version=0.162.0",
-            "https://chatgpt.com/backend-api/codex/models?client_version=1.0.0",
-            "https://chatgpt.com/backend-api/codex/models",
-        ]
-
-        var data: Data?
-        var lastError: Error?
-        for urlString in candidates {
-            guard let url = URL(string: urlString) else { continue }
-            var request = URLRequest(url: url, timeoutInterval: 15)
-            request.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")
-            request.setValue("codex_cli_rs", forHTTPHeaderField: "User-Agent")
-            request.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if let accountID, !accountID.isEmpty {
-                request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-Id")
-            }
-            do {
-                data = try await performGET(request)
-                break
-            } catch let error as DiscoveryError where error.status == 400 || error.status == 422 {
-                lastError = error
-                continue
-            } catch {
-                log.notice("codex model fetch failed: \(error.localizedDescription, privacy: .public)")
-                throw error
-            }
+        let query = versioned ? "?client_version=\(codexCatalogVersion)" : ""
+        guard let url = URL(string: "https://chatgpt.com/backend-api/codex/models" + query) else {
+            throw DiscoveryError.unavailable("Invalid Codex models URL.")
         }
-        guard let data else {
-            if let lastError {
-                log.notice("codex model fetch failed across client_version fallbacks: \(lastError.localizedDescription, privacy: .public)")
-                throw lastError
-            }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")
+        request.setValue("codex_cli_rs", forHTTPHeaderField: "User-Agent")
+        request.setValue("codex_cli_rs", forHTTPHeaderField: "Originator")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let accountID, !accountID.isEmpty {
+            request.setValue(accountID, forHTTPHeaderField: "ChatGPT-Account-Id")
+        }
+        return request
+    }
+
+    public static func fetchCodexModels(credentials: OAuthCredentials) async throws -> [ProviderCachedModel] {
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let data: Data
+        do {
+            data = try await performGET(codexRequest(credentials: credentials), session: session)
+        } catch let error as DiscoveryError where error.status == 400 || error.status == 422 {
+            data = try await performGET(codexRequest(credentials: credentials, versioned: false), session: session)
+        }
+        return try parseCodexModels(data)
+    }
+
+    static func parseCodexModels(_ data: Data) throws -> [ProviderCachedModel] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else {
             throw DiscoveryError.unavailable("Codex did not return a model list.")
         }
-
-        let json = try? JSONSerialization.jsonObject(with: data)
-        let rows: [[String: Any]]? = if let dict = json as? [String: Any] {
-            (dict["models"] as? [[String: Any]]) ?? (dict["data"] as? [[String: Any]])
-        } else {
-            json as? [[String: Any]]
-        }
+        let envelope = json as? [String: Any]
+        let rows = (envelope?["models"] ?? envelope?["data"] ?? json) as? [Any]
         guard let rows, !rows.isEmpty else {
             throw DiscoveryError.unavailable("Codex did not return a model list.")
         }
 
-        let parsedVisible = parseCodexRows(rows, filterVisibility: true)
-        let result = parsedVisible.isEmpty ? parseCodexRows(rows, filterVisibility: false) : parsedVisible
-        guard !result.isEmpty else {
-            throw DiscoveryError.unavailable("Codex returned no available models.")
-        }
-        return result
-    }
-
-    private static func parseCodexRows(_ rows: [[String: Any]], filterVisibility: Bool) -> [ProviderCachedModel] {
         var result: [ProviderCachedModel] = []
         var seen: Set<String> = []
-        for row in rows {
-            if filterVisibility {
-                let visibility = (row["visibility"] as? String)?.lowercased()
-                if visibility == "hide" || visibility == "hidden" { continue }
-                if row["supported_in_api"] as? Bool == false { continue }
-            }
-            guard let rawID = (row["slug"] as? String) ?? (row["id"] as? String),
-                  !rawID.isEmpty, rawID.count <= 256,
-                  seen.insert(rawID).inserted
+        for case let row as [String: Any] in rows {
+            // openai_models.rs: show_in_picker requires List. supported_in_api
+            // only filters API-key clients, never a ChatGPT subscription.
+            if let visibility = row["visibility"], (visibility as? String)?.lowercased() != "list" { continue }
+            guard let rawID = ((row["slug"] as? String) ?? (row["id"] as? String))?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                !rawID.isEmpty, rawID.count <= 256,
+                rawID.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+                seen.insert(rawID).inserted
             else { continue }
 
             let catalog = ModelsCatalog.model(provider: "openai-codex", id: rawID)
@@ -117,27 +109,24 @@ public enum ProviderLiveDiscovery {
             let resolvedName = (displayName?.isEmpty == false ? displayName! : nil)
                 ?? catalog?.name
                 ?? rawID
-            let contextWindow = integer(row["context_window"]) ?? catalog?.contextWindow ?? 272_000
+            let window = (row["context_window"] as? Int) ?? (row["context_window"] as? String).flatMap(Int.init)
+            let contextWindow = window.flatMap { $0 > 0 ? $0 : nil } ?? catalog?.contextWindow ?? 272_000
 
-            let acceptsImages: Bool = if let modalities = row["input_modalities"] as? [String] {
-                modalities.contains { $0.lowercased() == "image" }
+            let modalities = row["input_modalities"] as? [String]
+            let acceptsImages = modalities?.contains { $0.lowercased() == "image" }
+                ?? catalog?.input.contains(.image) ?? true
+
+            let efforts: [String]
+            if let levels = row["supported_reasoning_levels"] as? [Any] {
+                efforts = parseCodexEfforts(levels)
+            } else if let catalog {
+                efforts = supportedThinkingLevels(catalog).map(\.rawValue)
             } else {
-                catalog?.input.contains(.image) ?? true
+                efforts = ["low", "medium", "high", "xhigh"]
             }
-
-            let parsedEfforts = parseCodexEfforts(row["supported_reasoning_levels"])
-            let catalogEfforts = catalog.map { supportedThinkingLevels($0).map(\.rawValue) } ?? []
-            let efforts = !parsedEfforts.isEmpty
-                ? parsedEfforts
-                : (!catalogEfforts.isEmpty ? catalogEfforts : ["low", "medium", "high", "xhigh"])
-            let reasoning = !efforts.isEmpty
-
-            // Codex rejects `"minimal"` and any unsupported reasoning effort with HTTP 400.
-            let thinkingLevelMap: [String: String?]? = if !parsedEfforts.isEmpty {
-                codexThinkingLevelMap(supported: efforts)
-            } else {
-                catalog?.thinkingLevelMap ?? codexThinkingLevelMap(supported: efforts)
-            }
+            let reasoning = efforts.contains { $0 != "off" }
+            let thinkingLevelMap = (row["supported_reasoning_levels"] == nil ? catalog?.thinkingLevelMap : nil)
+                ?? codexThinkingLevelMap(supported: efforts)
 
             let parsedTiers = parseCodexTiers(row)
             let catalogTiers = catalog?.compat?.serviceTiers?.map(\.rawValue)
@@ -156,25 +145,21 @@ public enum ProviderLiveDiscovery {
                 wireAPI: "chatgpt-codex",
             ))
         }
+        guard !result.isEmpty else {
+            throw DiscoveryError.unavailable("Codex returned no available models.")
+        }
         return result
     }
 
-    private static func parseCodexEfforts(_ raw: Any?) -> [String] {
+    private static func parseCodexEfforts(_ levels: [Any]) -> [String] {
         var found: [String] = []
-        if let strings = raw as? [String] {
-            for item in strings {
-                let normalized = normalizeEffortName(item)
-                if AgentReasoningEffort(rawValue: normalized) != nil, !found.contains(normalized) {
-                    found.append(normalized)
-                }
-            }
-        } else if let dicts = raw as? [[String: Any]] {
-            for dict in dicts {
-                guard let value = (dict["effort"] as? String) ?? (dict["level"] as? String) ?? (dict["id"] as? String) else { continue }
-                let normalized = normalizeEffortName(value)
-                if AgentReasoningEffort(rawValue: normalized) != nil, !found.contains(normalized) {
-                    found.append(normalized)
-                }
+        for item in levels {
+            let dict = item as? [String: Any]
+            guard let value = (item as? String) ?? (dict?["effort"] as? String)
+                ?? (dict?["level"] as? String) ?? (dict?["id"] as? String) else { continue }
+            let normalized = normalizeEffortName(value)
+            if AgentReasoningEffort(rawValue: normalized) != nil, !found.contains(normalized) {
+                found.append(normalized)
             }
         }
         return found
@@ -185,14 +170,15 @@ public enum ProviderLiveDiscovery {
         return lower == "none" ? "off" : lower
     }
 
-    private static func codexThinkingLevelMap(supported: [String]) -> [String: String?] {
+    static func codexThinkingLevelMap(supported: [String]) -> [String: String?] {
         let supportedSet = Set(supported)
         var map: [String: String?] = [:]
         for level in AgentReasoningEffort.allCases {
             if supportedSet.contains(level.rawValue) {
-                map[level.rawValue] = level.rawValue
+                map[level.rawValue] = level == .off ? "none" : level.rawValue
             } else {
-                map[level.rawValue] = nil
+                // A missing key lets kwwk offer unsupported lower levels.
+                map[level.rawValue] = .some(nil)
             }
         }
         return map
@@ -200,8 +186,11 @@ public enum ProviderLiveDiscovery {
 
     private static func parseCodexTiers(_ row: [String: Any]) -> [String]? {
         var tiers: [String] = []
-        if let rawTiers = row["service_tiers"] as? [String] {
-            for raw in rawTiers {
+        let listed = row["service_tiers"] as? [Any]
+        let legacy = row["additional_speed_tiers"] as? [Any]
+        if let rawTiers = listed ?? legacy {
+            for item in rawTiers {
+                guard let raw = (item as? String) ?? (item as? [String: Any])?["id"] as? String else { continue }
                 switch raw.lowercased() {
                 case "priority", "fast":
                     if !tiers.contains("priority") { tiers.append("priority") }
@@ -215,7 +204,7 @@ public enum ProviderLiveDiscovery {
         if row["priority_processing"] as? Bool == true, !tiers.contains("priority") {
             tiers.append("priority")
         }
-        return tiers.isEmpty ? nil : tiers
+        return listed == nil && legacy == nil && tiers.isEmpty ? nil : tiers
     }
 
     // MARK: - GitHub Copilot
@@ -573,8 +562,8 @@ public enum ProviderLiveDiscovery {
         )
     }
 
-    private static func performGET(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request)
+    private static func performGET(_ request: URLRequest, session: URLSession = .shared) async throws -> Data {
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw DiscoveryError.unavailable("The provider did not return an HTTP response.")
         }

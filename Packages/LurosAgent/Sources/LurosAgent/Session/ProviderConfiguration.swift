@@ -153,12 +153,7 @@ public enum ProviderResolver {
                 model.reasoning = efforts != [.off]
             }
             if model.api == "chatgpt-codex" {
-                let allowed = Set(efforts.map(\.rawValue))
-                var map: [String: String?] = [:]
-                for level in AgentReasoningEffort.allCases {
-                    map[level.rawValue] = allowed.contains(level.rawValue) ? level.rawValue : nil
-                }
-                model.thinkingLevelMap = map
+                model.thinkingLevelMap = ProviderLiveDiscovery.codexThinkingLevelMap(supported: efforts.map(\.rawValue))
             }
         }
         if let tiers = parameters.serviceTiers {

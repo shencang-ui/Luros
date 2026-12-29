@@ -81,7 +81,7 @@ public struct ProviderCachedModel: Codable, Sendable, Equatable {
         if allowWireAPIOverride, let wireAPI, !wireAPI.isEmpty {
             model.api = wireAPI
         }
-        if let tiers = serviceTiers?.compactMap(ServiceTier.init(rawValue:)), !tiers.isEmpty {
+        if let tiers = serviceTiers?.compactMap(ServiceTier.init(rawValue:)), !tiers.isEmpty || wireAPI == "chatgpt-codex" {
             var compat = model.compat ?? ModelCompat()
             compat.serviceTiers = tiers
             model.compat = compat
@@ -119,7 +119,7 @@ public struct ProviderCachedModel: Codable, Sendable, Equatable {
                 levels.append(level)
             }
         }
-        if !levels.isEmpty, !levels.contains(.off) {
+        if wireAPI != "chatgpt-codex", !levels.isEmpty, !levels.contains(.off) {
             levels.insert(.off, at: 0)
         }
         return levels

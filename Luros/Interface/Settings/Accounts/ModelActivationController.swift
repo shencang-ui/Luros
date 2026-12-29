@@ -154,6 +154,9 @@ final class ModelActivationController: TableController, UISearchResultsUpdating 
                     hidden: hidden,
                     sortListed: usesAPIKey,
                 )
+                if account.provider == .openAICodex {
+                    navigationItem.prompt = String(localized: "\(models.count.formatted()) models")
+                }
                 updateSearchResults(for: search)
             } catch {
                 guard !Task.isCancelled else { return }
